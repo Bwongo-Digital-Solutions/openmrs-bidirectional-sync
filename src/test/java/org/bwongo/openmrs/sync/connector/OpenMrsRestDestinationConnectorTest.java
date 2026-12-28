@@ -29,7 +29,7 @@ class OpenMrsRestDestinationConnectorTest {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://target.example.org/openmrs/ws/rest/v1/patient/patient-uuid"))
-                .andRespond(withResourceNotFound());
+                .andRespond(withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
         server.expect(requestTo("https://target.example.org/openmrs/ws/rest/v1/patient"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(content().json("{\"uuid\":\"patient-uuid\",\"gender\":\"F\"}"))
