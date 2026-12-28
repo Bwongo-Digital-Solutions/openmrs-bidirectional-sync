@@ -1,48 +1,73 @@
 # OpenMRS Bidirectional Sync
 
-An offline-first, peer-to-peer synchronization agent for independently operating OpenMRS sites. Each site runs its own agent; any site can publish and receive changes. There is no required central hub.
+An offline-first, peer-to-peer synchronization engine for independently operating OpenMRS sites. Each facility runs its own standalone engine; any site can publish and receive changes. There is no required central hub.
 
-**Status: early foundation / not production-ready.** This repository establishes the service, MySQL persistence schema, authenticated API, event envelope, peer registry and deployment baseline. It is not yet a complete OpenMRS integration: production use requires tested change-capture and resource-specific apply adapters, plus clinical workflow validation.
+**Status: early foundation / not production-ready.** This repository establishes the standalone service, MySQL persistence schema, authenticated APIs, event envelope, peer registry and deployment baseline. It is not yet a complete clinical synchronization system: production use requires tested source connectors, resource-specific destination adapters, bootstrap/reconciliation and clinical workflow validation.
 
-## Recommended deployment architecture
+## Product architecture
 
-Run this engine as a separate service beside each OpenMRS installation. Use a small OpenMRS module/adapter for change capture and application through supported OpenMRS APIs. The engine owns its own MySQL database and must not write directly to OpenMRS clinical tables.
+**The Standalone Sync Engine is the synchronization product. An OpenMRS OMOD is an optional integration connector, not a runtime dependency.**
 
-This separation isolates sync queues and retries from the OpenMRS application lifecycle, permits independent upgrades, and supports peer-to-peer communication between facilities.
+The engine owns synchronization state and behavior: event normalization, durable queues, peer management, routing, deduplication, delivery retries, checkpoints, conflict handling, observability and synchronization policy. It runs independently of the OpenMRS application lifecycle and owns a dedicated MySQL database.
+
+OpenMRS connectivity is provided through pluggable connectors:
+
+- **Optional OpenMRS OMOD connector:** uses OpenMRS application events for semantic change notification and OpenMRS services for safe inbound application.
+- **Connectorless CDC connector:** can observe committed MySQL changes (for example, through Debezium) when an OMOD cannot be installed. CDC is a change signal, not a clinical resource format; the engine must resolve changes into canonical resources.
+- **REST/FHIR connector:** reads and applies resources through supported OpenMRS APIs. It can support polling/reconciliation and inbound writes without an OMOD. Change-feed completeness and polling costs must be evaluated for the installed modules.
+
+The engine must never write directly to OpenMRS clinical tables. CDC may read the database change stream, but clinical writes must use supported OpenMRS services or REST/FHIR APIs.
 
 ```text
-OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-> OpenMRS adapter B <-> OpenMRS B
-                                           |                              |
-                                      MySQL A                         MySQL B
+       OpenMRS Facility A                         OpenMRS Facility B
+  ┌─────────────────────────┐                ┌─────────────────────────┐
+  │ Optional OMOD / CDC /   │                │ Optional OMOD / CDC /   │
+  │ REST-FHIR connector     │                │ REST-FHIR connector     │
+  └────────────┬────────────┘                └────────────▲────────────┘
+               │ events / resources                        │ apply resources
+               ▼                                           │
+  ┌─────────────────────────┐       HTTPS       ┌─────────────────────────┐
+  │   Standalone Sync A     │◄─────────────────►│   Standalone Sync B     │
+  │                         │                    │                         │
+  │ queues, peers, routing, │                    │ queues, peers, routing, │
+  │ dedupe, retries,        │                    │ dedupe, retries,        │
+  │ conflicts, checkpoints │                    │ conflicts, checkpoints │
+  └────────────┬────────────┘                    └────────────┬────────────┘
+               │                                             │
+          MySQL A                                        MySQL B
 ```
+
+Each site can operate independently during network outages. Events are durably queued and delivered when connectivity returns.
 
 ## Foundation in this repository
 
 - Java 17 / Spring Boot service.
-- MySQL 8.4 persistence, Hibernate/JPA entities and Spring Data repositories for peers, outbox, delivery, inbox, conflicts and checkpoints; Flyway owns versioned schema migrations. Hibernate runs with `ddl-auto: validate`; it does not mutate production schemas.
-- MySQL 8.4 integration test that starts the real migration and validates Hibernate mappings against the migrated schema (using a MySQL service in CI).
-- JDBC remains in use for transactional queue operations and optimized SQL queries; JPA repositories currently cover peer persistence and map the core tables.
-- Authenticated API for peer registration and event submission/receipt.
+- MySQL 8.4 persistence, Hibernate/JPA entities and Spring Data repositories for peers, outbox, delivery, inbox, conflicts and checkpoints; Flyway owns versioned schema migrations. Hibernate runs with `ddl-auto: validate`.
+- MySQL 8.4 integration test that starts the real migration and validates Hibernate mappings against the migrated schema.
+- JDBC for transactional queue operations and optimized SQL queries; JPA repositories for peer persistence and core table mappings.
+- Authenticated APIs for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
 - Scheduled outbound peer delivery worker with durable claims, peer Bearer authentication, retry backoff, dead-letter status and crash recovery.
 - Conservative conflict records; no silent last-write-wins.
 - Docker Compose and Maven CI.
 
-## OpenMRS event-source strategy
+## OpenMRS integration strategy
 
-- For OpenMRS Core 2.9+, use typed Spring service lifecycle events as the primary application-level change source. Use the transactional outbox only after verifying the exact Core patch level and module-listener behavior in an integration test.
-- Treat the OpenMRS Debezium publisher / CDCEvent path as an optional completeness backstop for direct SQL and other writes that bypass service APIs. It requires MySQL binlog configuration and table filtering, and its row-level events need careful mapping back to OpenMRS resources.
-- For older OpenMRS versions, provide an Atomfeed polling adapter and retrieve changed resources through REST/FHIR APIs. Verify feed coverage for the installed modules; do not assume every clinical mutation is published.
-- Do not deploy a separate Kafka Connect stack by default. Embedded CDC is an optional source adapter, not the sync transport or the destination write mechanism.
-- All source adapters submit the same normalized SyncEvent envelope to `POST /api/v1/adapters/openmrs/events` using `SYNC_ADAPTER_TOKEN`.
+- For OpenMRS Core 2.9+, prefer typed Spring service lifecycle events through an optional thin OMOD connector. Use Core transactional outbox support only after verifying the exact Core patch level and module-listener behavior in integration tests.
+- CDC is an optional connectorless change-capture path or completeness backstop for demonstrated gaps such as direct SQL writes. It requires binlog configuration, durable offsets and table filtering. Row-level events must be resolved into canonical OpenMRS resources.
+- For older OpenMRS versions, an optional Atomfeed polling connector can retrieve changed resources through REST/FHIR APIs. Verify feed coverage for installed modules.
+- REST/FHIR is the supported resource read/write boundary. Do not write directly to OpenMRS clinical tables.
+- All source connectors submit the same normalized event contract to the standalone engine. The event protocol must not encode an assumption that the source is an OMOD.
 
 ## Integration work still required
 
-- OpenMRS 2.9+ typed service-event adapter, optional CDC completeness adapter, legacy Atomfeed adapter, and resource-specific apply adapters.
+- Generic authenticated source-ingestion contract and connector identity/health management.
+- OpenMRS Core 2.9 OMOD connector (optional), CDC connector (optional) and legacy Atomfeed connector (optional).
+- REST/FHIR resource resolver and resource-specific inbound apply adapters.
 - Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
-- Token rotation workflow, mTLS/OAuth options, rate limits and independent security review.
-- End-to-end tests against the exact ClinicHIS/OpenMRS module versions.
+- Token rotation, mTLS/OAuth options, rate limits and independent security review.
+- End-to-end tests against exact ClinicHIS/OpenMRS module versions.
 - Admin UI, monitoring dashboards and operational runbooks.
 
 Do not deploy with sample credentials or expose the management API to the public internet.
@@ -57,21 +82,21 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The Compose stack starts a dedicated MySQL 8.4 database and the sync agent. Hibernate validates mapped entities against the Flyway-managed schema at startup. The service does not reuse the OpenMRS database.
+The Compose stack starts a dedicated MySQL 8.4 database and the sync engine. It does not reuse the OpenMRS database.
 
 Health: `GET http://localhost:8090/actuator/health`
 
 ## API overview
 
-Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. The local OpenMRS adapter uses the separate `Authorization: Bearer $SYNC_ADAPTER_TOKEN` credential.
+Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. Local source connectors currently submit normalized events to `POST /api/v1/adapters/openmrs/events` using `SYNC_ADAPTER_TOKEN`; this is the existing OpenMRS-specific ingestion route and will be generalized as the connector API evolves.
 
 - `GET /api/v1/site` — local site identity.
 - `GET /api/v1/peers` — list registered peers (tokens are never returned).
 - `POST /api/v1/peers` — register/update a peer.
 - `POST /api/v1/events` — enqueue an event using the administrative API.
-- `POST /api/v1/adapters/openmrs/events` — submit a normalized OpenMRS event using the adapter token.
-- `POST /api/v1/peers/{siteId}/events` — receive an event from a peer (peer-specific shared-token authentication).
+- `POST /api/v1/adapters/openmrs/events` — current OpenMRS event-ingestion endpoint.
+- `POST /api/v1/peers/{siteId}/events` — receive an event from a peer.
 - `GET /api/v1/inbox` — inspect received event metadata.
 - `GET /api/v1/conflicts` — inspect open conflicts.
 
-See [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/OPERATIONS.md](docs/OPERATIONS.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/OPENMRS_ADAPTER.md](docs/OPENMRS_ADAPTER.md).
