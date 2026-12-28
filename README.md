@@ -19,7 +19,8 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 ## Foundation in this repository
 
 - Java 17 / Spring Boot service.
-- MySQL 8.4 persistence, Spring Data JPA/Hibernate for entity persistence, and Flyway for versioned schema migrations. Hibernate runs with `ddl-auto: validate`; it does not mutate production schemas.
+- MySQL 8.4 persistence, Hibernate/JPA entities and Spring Data repositories for peers, outbox, delivery, inbox, conflicts and checkpoints; Flyway owns versioned schema migrations. Hibernate runs with `ddl-auto: validate`; it does not mutate production schemas.
+- MySQL 8.4 Testcontainers integration test that starts the real migration and validates Hibernate mappings against the migrated schema.
 - JDBC remains in use for transactional queue operations and optimized SQL queries. for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
 - Authenticated API for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
