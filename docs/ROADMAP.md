@@ -27,7 +27,8 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [ ] Version vectors/checkpoints and resource-specific conflict policies.
 - [ ] Voids, deletes, patient matching, UUID mapping and tombstones.
 - [ ] Loop prevention across multi-hop peer networks.
-- [ ] Dead-letter replay, monitoring, audit exports and operational runbooks.
+- [x] Authenticated dead-letter replay for inbox events, with replay audit fields and MySQL integration coverage.
+- [ ] Monitoring, audit exports and operational runbooks.
 - [ ] mTLS/OAuth, token rotation, rate limits, load/partition/recovery tests and clinical acceptance.
 
 ## Release gates
