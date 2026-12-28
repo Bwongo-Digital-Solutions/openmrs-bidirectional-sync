@@ -79,9 +79,8 @@ class DeliveryWorkerTest {
         verify(queue).delivered(duplicate);
 
         reset(queue);
-        MockRestServiceServer failingServer = MockRestServiceServer.bindTo(RestClient.builder()).build();
         RestClient.Builder failingBuilder = RestClient.builder();
-        failingServer = MockRestServiceServer.bindTo(failingBuilder).build();
+        MockRestServiceServer failingServer = MockRestServiceServer.bindTo(failingBuilder).build();
         DeliveryWorker failingWorker = new DeliveryWorker(queue, failingBuilder, new ObjectMapper(), properties);
         when(queue.claimBatch(50)).thenReturn(List.of(duplicate));
         failingServer.expect(requestTo("https://site-b.example.org/api/v1/peers/site-a/events"))
