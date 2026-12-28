@@ -15,7 +15,7 @@ The engine must never write directly to OpenMRS clinical tables. All inbound cli
 - Subscribe to typed Core service lifecycle events.
 - Convert supported changes into the common SyncEvent contract.
 - Persist or hand off source event identity/checkpoint safely; do not perform network calls in a clinical transaction.
-- Send normalized events to the local standalone engine.
+- Send normalized events to the local engine through `POST /api/v1/connectors/openmrs-omod/events`.
 - Receive authorized apply instructions and use OpenMRS services for resource-specific writes.
 - Suppress or mark changes caused by inbound synchronization so they are not re-originated as independent changes.
 
@@ -28,25 +28,24 @@ The standalone deployment may consume committed MySQL change streams (for exampl
 - Persist offsets/checkpoints durably.
 - Resolve row changes to canonical resources through supported OpenMRS APIs where possible.
 - Handle transactions, cascades, voids and deletes carefully.
+- Submit normalized events through `POST /api/v1/connectors/debezium-mysql/events`.
 - Never apply inbound changes by writing database rows.
 
 CDC requires binlog configuration and appropriate read privileges. It is optional and should be introduced only when its coverage benefit justifies operational complexity.
 
 ### 3. REST/FHIR connector
 
-A connector can read and apply resources using supported OpenMRS REST or FHIR APIs. It can support polling, reconciliation and inbound writes without installing an OMOD. Change-feed coverage and polling intervals must be validated for the installed OpenMRS modules.
+A connector can read and apply resources using supported OpenMRS REST or FHIR APIs. It can support polling, reconciliation and inbound writes without installing an OMOD. Change-feed coverage and polling intervals must be validated for the installed OpenMRS modules. Submit source events through `POST /api/v1/connectors/rest-fhir/events`.
 
-## Current ingestion contract
+## Connector-neutral ingestion contract
 
-The current implementation exposes:
+All connectors submit the same versioned SyncEvent envelope to:
 
-`POST /api/v1/adapters/openmrs/events`
+`POST /api/v1/connectors/{connectorId}/events`
 
-Authentication: `Authorization: Bearer $SYNC_ADAPTER_TOKEN`
+Authentication: `Authorization: Bearer $SYNC_CONNECTOR_TOKEN`. The route validates the connector ID slug, verifies the connector credential and requires `originSiteId` to match the local engine's `SYNC_SITE_ID`. The legacy `POST /api/v1/adapters/openmrs/events` route remains available during migration and accepts the new connector token or the legacy adapter token.
 
-The route name and credential are OpenMRS-specific legacy naming. The architectural target is a connector-neutral ingestion API with per-connector credentials and identity. Do not make this endpoint a requirement for CDC or REST/FHIR connector implementations.
-
-Request body:
+Example body:
 
 ```json
 {
@@ -56,14 +55,12 @@ Request body:
   "resourceUuid": "f7b3c5d1-9f3a-4e1a-8d0a-6c1e7f8a9b10",
   "operation": "UPSERT",
   "baseVersion": "optional-source-revision",
-  "payload": {
-    "resource": "normalized OpenMRS REST or FHIR representation"
-  },
+  "payload": { "resource": "canonical OpenMRS REST or FHIR representation" },
   "visitedSites": []
 }
 ```
 
-The `eventId` identifies one source change, not the resource itself. Re-delivery of the same source change must reuse the same event UUID; a later update to the same patient must have a different event UUID.
+The current implementation uses one shared connector-ingestion token. It returns the connector ID in the response for diagnostics but does not yet persist a connector registry, per-connector credential, health state or checkpoint. Those are explicit next milestones, not current capabilities.
 
 ## Common connector rules
 
@@ -79,4 +76,4 @@ The `eventId` identifies one source change, not the resource itself. Re-delivery
 
 ## Current implementation status
 
-The standalone engine currently accepts authenticated normalized events through its OpenMRS-specific ingestion route and persists them for peer delivery. It does not yet provide a generic connector registry/SPI, an OMOD implementation, a CDC consumer, a complete REST/FHIR connector, or clinical write-back. Receiving a peer event currently confirms durable inbox storage; it does not mean the resource has been applied to OpenMRS.
+The standalone engine now exposes a connector-neutral ingestion route alongside the backward-compatible OpenMRS-specific route. Both persist normalized events into the same durable outbox and use the existing peer delivery pipeline. It does not yet provide a connector registry/SPI, connector-specific credentials/checkpoints, an OMOD implementation, a CDC consumer, a complete REST/FHIR connector, or clinical write-back. Receiving a peer event currently confirms durable inbox storage; it does not mean the resource has been applied to OpenMRS.
