@@ -33,10 +33,11 @@ class TwoAgentMySqlEndToEndTest {
     private RestClient clientB;
     private String urlA;
     private String urlB;
+    private String jdbcB;
 
     @BeforeAll void startAgents() {
         String jdbcA = System.getenv("MYSQL_TEST_URL");
-        String jdbcB = System.getenv("MYSQL_E2E_URL_B");
+        jdbcB = System.getenv("MYSQL_E2E_URL_B");
         assumeTrue(jdbcA != null && jdbcB != null,
                 "Two MySQL service URLs are required; see the CI workflow for the E2E database setup");
         siteA = startAgent("site-a", ADMIN_A, jdbcA,
