@@ -1,22 +1,26 @@
 services:
   db:
-    image: postgres:15-alpine
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
     environment:
-      POSTGRES_DB: sync
-      POSTGRES_USER: sync
-      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-change-me}
-    volumes: [sync-db:/var/lib/postgresql/data]
+      MYSQL_DATABASE: sync
+      MYSQL_USER: sync
+      MYSQL_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-root-me}
+    volumes:
+      - sync-db:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sync -d sync"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 5s
-      timeout: 3s
-      retries: 20
+      timeout: 5s
+      retries: 30
+      start_period: 20s
     restart: unless-stopped
   sync-agent:
     build: .
     env_file: .env
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/sync
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/sync?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
     ports: ["8090:8090"]
     depends_on:
       db: {condition: service_healthy}
