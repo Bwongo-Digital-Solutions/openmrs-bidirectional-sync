@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10233f"><title>OpenMRS Sync Control Center</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17243a;background:#f3f6fb;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0}.top{background:#10233f;color:#fff;padding:22px max(22px,calc((100% - 1180px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{font-weight:750;font-size:18px;letter-spacing:.2px}.sub{color:#b8c8dc;font-size:12px;margin-top:5px}.topright{display:flex;align-items:center;gap:12px;font-size:12px;color:#d4dfed}
+main{max-width:1180px;margin:28px auto;padding:0 20px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+h1{font-size:25px;margin:0 0 5px}.muted{color:#68778c;font-size:13px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{border:0;border-radius:9px;padding:10px 14px;background:#1769d2;color:white;font-weight:650;cursor:pointer}button.secondary{background:#e6edf7;color:#21344f}button:disabled{opacity:.55;cursor:wait}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:#fff;border:1px solid #e3eaf3;border-radius:14px;padding:17px;box-shadow:0 4px 18px #1a36500a}
+.klabel{font-size:12px;color:#708096}.kvalue{font-size:28px;font-weight:750;margin-top:9px}.kfoot{font-size:11px;color:#8b98aa;margin-top:5px}
+.section{margin-top:22px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.section h2{font-size:16px;margin:0}
+.peergrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.peer{display:flex;align-items:center;justify-content:space-between;gap:14px}.peername{font-weight:700}.peerurl{font-size:12px;color:#738198;margin-top:5px;overflow-wrap:anywhere}.state{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:#98a4b5;display:inline-block}.online .dot{background:#16a36a;box-shadow:0 0 0 0 #16a36a66;animation:pulse 1.8s infinite}.offline .dot{background:#df4e58}.unhealthy .dot{background:#e49a25}.disabled .dot{background:#9aa5b5}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #16a36a66}70%{box-shadow:0 0 0 9px #16a36a00}100%{box-shadow:0 0 0 0 #16a36a00}}
+.spinner{width:12px;height:12px;border:2px solid #cbd7e7;border-top-color:#1769d2;border-radius:50%;display:inline-block;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #edf1f6;white-space:nowrap}th{color:#718097;font-weight:650}.pill{border-radius:99px;padding:4px 8px;background:#eef2f7;color:#47566b;font-size:10px;font-weight:750}.pill.good{background:#e3f7ed;color:#087746}.pill.bad{background:#fff0ef;color:#b72d36}
+.notice{margin:0 0 18px;padding:11px 14px;border-radius:9px;background:#fff7e6;color:#805b16;font-size:12px}.footer{color:#8390a2;font-size:11px;margin:20px 0 35px}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}.peergrid{grid-template-columns:1fr}}@media(max-width:480px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body>
+<header class="top"><div><div class="brand">OpenMRS Bidirectional Sync</div><div class="sub">Peer-to-peer synchronization control center</div></div><div class="topright"><span id="connectionLabel">Connecting to local engine…</span><span id="localDot" class="dot"></span></div></header>
+<main>
+<div class="toolbar"><div><h1>Operations dashboard</h1><div class="muted" id="siteLabel">Local site status</div></div><div class="actions"><button class="secondary" id="authButton">Set admin token</button><button id="refreshButton">↻ Refresh</button></div></div>
+<div class="notice">Peer indicators show whether the remote sync-agent health endpoint is reachable. They do not prove that clinical resources have been applied successfully.</div>
+<section class="grid">
+<div class="card"><div class="klabel">Pending outbound deliveries</div><div class="kvalue" id="pendingOut">—</div><div class="kfoot">Waiting for peer acknowledgement</div></div>
+<div class="card"><div class="klabel">Inbox events</div><div class="kvalue" id="inboxCount">—</div><div class="kfoot">Durably received by this site</div></div>
+<div class="card"><div class="klabel">Pending inbound apply</div><div class="kvalue" id="pendingIn">—</div><div class="kfoot">Received, retrying or applying</div></div>
+<div class="card"><div class="klabel">Dead letters / conflicts</div><div class="kvalue" id="attention">—</div><div class="kfoot">Requires operator review</div></div>
+</section>
+<section class="section"><div class="sectionhead"><h2>Site connections</h2><span class="muted" id="checkedAt">Not checked yet</span></div><div class="peergrid" id="peers"><div class="card muted">Loading configured peers…</div></div></section>
+<section class="section card"><div class="sectionhead"><h2>Recent received events</h2><span class="muted">Latest 12</span></div><div class="tablewrap"><table><thead><tr><th>Event ID</th><th>Origin</th><th>Resource</th><th>Received</th><th>Processing</th></tr></thead><tbody id="inboxRows"><tr><td colspan="5" class="muted">Waiting for data…</td></tr></tbody></table></div></section>
+<section class="section card"><div class="sectionhead"><h2>Open conflicts</h2><span class="muted" id="conflictCount">—</span></div><div class="tablewrap"><table><thead><tr><th>Resource</th><th>Origin</th><th>Reason</th><th>Status</th></tr></thead><tbody id="conflictRows"><tr><td colspan="4" class="muted">Waiting for data…</td></tr></tbody></table></div></section>
+<div class="footer">Refreshes automatically every 10 seconds. Admin token is kept in this browser tab only (session storage). Do not use a shared or public workstation.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);let refreshing=false;
+let token=sessionStorage.getItem("syncAdminToken")||"";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function askToken(){const value=prompt("Enter this site's SYNC_ADMIN_TOKEN. It is stored only for this browser tab.");if(value!==null){token=value.trim();sessionStorage.setItem("syncAdminToken",token);refresh();}}
+$("authButton").addEventListener("click",askToken);
+async function api(path){const r=await fetch(path,{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});if(r.status===401){throw new Error("Admin token missing or invalid. Select Set admin token.");}if(!r.ok)throw new Error("HTTP "+r.status+" from "+path);return r.json();}
+function pill(status){let s=String(status||"UNKNOWN").toUpperCase();let cls=["APPLIED","DELIVERED","ONLINE"].includes(s)?"good":["DEAD","OFFLINE","UNHEALTHY","CONFLICT"].includes(s)?"bad":"";return '<span class="pill '+cls+'">'+esc(s)+'</span>';}
+async function refresh(){if(refreshing)return;refreshing=true;$("refreshButton").disabled=true;$("refreshButton").innerHTML='<span class="spinner"></span> Refreshing';try{
+const [site,metrics,peers,inbox,conflicts]=await Promise.all([api("/api/v1/site"),api("/api/v1/metrics/summary"),api("/api/v1/ops/status"),api("/api/v1/inbox?limit=12"),api("/api/v1/conflicts")]);
+$("connectionLabel").textContent="Local engine authenticated";$("localDot").style.background="#16a36a";$("siteLabel").textContent="Site: "+site.siteId;
+$("pendingOut").textContent=metrics.pending_outbox??0;$("inboxCount").textContent=metrics.inbox_count??0;$("pendingIn").textContent=metrics.pending_inbox??0;$("attention").textContent=(metrics.dead_inbox??0)+" / "+(metrics.open_conflicts??0);
+$("checkedAt").textContent="Checked "+new Date(peers.checkedAt).toLocaleTimeString();
+$("peers").innerHTML=peers.peers.length?peers.peers.map(p=>{let s=p.status.toLowerCase();return '<div class="card peer"><div><div class="peername">'+esc(p.siteId)+'</div><div class="peerurl">'+esc(p.baseUrl)+'</div><div class="muted">'+(p.latencyMs==null?"":esc(p.latencyMs)+" ms · ")+'Checked '+new Date(p.checkedAt).toLocaleTimeString()+'</div></div><div class="state '+esc(s)+'"><span class="dot"></span>'+esc(p.status)+'</div></div>';}).join(""):'<div class="card muted">No peers registered yet. Use scripts/sync.sh connect to add a peer.</div>';
+$("inboxRows").innerHTML=inbox.length?inbox.map(e=>'<tr><td title="'+esc(e.event_id)+'">'+esc(e.event_id.slice(0,8))+'…</td><td>'+esc(e.origin_site_id)+'</td><td>'+esc(e.resource_type)+'<br><span class="muted">'+esc(e.operation)+'</span></td><td>'+esc(e.received_at||"")+'</td><td>'+pill(e.processing_status)+'</td></tr>').join(""):'<tr><td colspan="5" class="muted">No events received.</td></tr>';
+$("conflictCount").textContent=conflicts.length+" open";$("conflictRows").innerHTML=conflicts.length?conflicts.map(c=>'<tr><td>'+esc(c.resource_type)+' / '+esc(c.resource_uuid)+'</td><td>'+esc(c.origin_site_id)+'</td><td>'+esc(c.reason)+'</td><td>'+pill(c.status)+'</td></tr>').join(""):'<tr><td colspan="4" class="muted">No open conflicts.</td></tr>';
+}catch(e){$("connectionLabel").textContent=e.message;$("localDot").style.background="#df4e58";if(e.message.includes("token")){$("siteLabel").textContent="Authentication required";}}finally{refreshing=false;$("refreshButton").disabled=false;$("refreshButton").textContent="↻ Refresh";}}
+$("refreshButton").addEventListener("click",refresh);if(!token){$("siteLabel").textContent="Enter the local admin token to load site data";}else refresh();setInterval(refresh,10000);
+</script></body></html>

@@ -92,6 +92,10 @@ Current scope is deliberately conservative: only entries with a stable ID and RE
 
 A step-by-step guide for deploying a local/on-premises agent and a cloud agent, configuring VPN/TLS connectivity and peer credentials, and testing synthetic event delivery is available in [Two-site deployment and synchronization smoke test](docs/TWO_SITE_DEPLOYMENT.md). This is a staging guide only; it does not certify production readiness or safe live clinical synchronization.
 
+## Operations dashboard and shell scripts
+
+A lightweight authenticated dashboard is served at the engine root (`http://localhost:8090/`). It shows live peer health reachability, queue counters, recent inbox events and open conflicts, with animated connection indicators. The peer health check is an availability signal only; it does not confirm event delivery or clinical application. See [Operations](docs/OPERATIONS.md) for scripts to start, stop, restart, inspect logs, check health, register peers and manage connectors.
+
 ## Run
 
 Requires Docker and Docker Compose.
