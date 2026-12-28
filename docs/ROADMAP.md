@@ -12,10 +12,11 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [ ] Two-agent MySQL end-to-end tests, including outage/recovery and duplicate delivery.
 
 ## Connector framework and OpenMRS integration
-- [ ] Define a connector SPI and stable source identity/checkpoint contract.
+- [x] Define a source connector SPI and stable source identity/checkpoint contract.
+- [x] First optional OpenMRS Atomfeed polling connector: feed parsing, REST resource retrieval, normalized UPSERT events, connector-specific authentication and durable entry cursors.
 - [ ] Optional OpenMRS Core 2.9 OMOD: typed application-event capture and inbound apply through OpenMRS services.
 - [ ] Optional connectorless MySQL CDC/Debezium source with durable offsets, table filtering and resource resolution.
-- [ ] Optional legacy Atomfeed polling connector with REST/FHIR resource retrieval.
+- [ ] Complete Atomfeed support for delete/void events, full-history bootstrap, configurable feed sets and source-specific reconciliation.
 - [ ] REST/FHIR resource resolver and resource-specific destination apply adapters; no direct clinical database writes.
 - [ ] Resource allowlist, validation, provenance and audit handling.
 - [ ] Dependency-aware order for locations, concepts, patients, encounters, orders and observations.
