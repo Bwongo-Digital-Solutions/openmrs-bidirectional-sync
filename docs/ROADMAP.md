@@ -1,21 +1,34 @@
 # Roadmap
 
-## Agent foundation
-- [x] Java service, PostgreSQL schema, peer registry and event API.
-- [x] Durable outbox/inbox tables and duplicate-event protection.
-- [x] Docker and Maven CI baseline.
-- [ ] PostgreSQL integration tests and two-agent end-to-end tests.
-- [x] Peer-specific authentication and outbound delivery.
+The Standalone Sync Engine is the product and owns distributed synchronization behavior. Connectors are optional integration mechanisms; an OMOD is not required to deploy or operate the engine.
 
-## OpenMRS integration
-- [ ] Audit Atomfeed/REST/FHIR2 compatibility and implement change capture.
-- [ ] Apply adapter through supported OpenMRS REST/FHIR2 APIs only.
+## Standalone engine foundation
+- [x] Java/Spring Boot service, MySQL 8.4 schema, peer registry and event API.
+- [x] Durable outbox/inbox tables and duplicate-event protection.
+- [x] MySQL integration tests and Docker/Maven CI baseline.
+- [x] Peer-specific authentication and outbound delivery with retries.
+- [x] Initial event envelope and origin/visited-site loop protection.
+- [ ] Generic source-ingestion API, connector registration and connector health.
+- [ ] Two-agent MySQL end-to-end tests, including outage/recovery and duplicate delivery.
+
+## Connector framework and OpenMRS integration
+- [ ] Define a connector SPI and stable source identity/checkpoint contract.
+- [ ] Optional OpenMRS Core 2.9 OMOD: typed application-event capture and inbound apply through OpenMRS services.
+- [ ] Optional connectorless MySQL CDC/Debezium source with durable offsets, table filtering and resource resolution.
+- [ ] Optional legacy Atomfeed polling connector with REST/FHIR resource retrieval.
+- [ ] REST/FHIR resource resolver and resource-specific destination apply adapters; no direct clinical database writes.
 - [ ] Resource allowlist, validation, provenance and audit handling.
 - [ ] Dependency-aware order for locations, concepts, patients, encounters, orders and observations.
 
-## Correctness and operations
+## Correctness and resilience
 - [ ] Bootstrap snapshots and resumable reconciliation.
+- [ ] Source checkpoints advanced only after durable engine acceptance.
 - [ ] Version vectors/checkpoints and resource-specific conflict policies.
-- [ ] Voids, deletes, patient matching and UUID mapping.
-- [ ] Dead-letter replay, admin UI, monitoring and audit exports.
-- [ ] mTLS/OAuth, token rotation, load/partition/recovery tests and clinical acceptance.
+- [ ] Voids, deletes, patient matching, UUID mapping and tombstones.
+- [ ] Loop prevention across multi-hop peer networks.
+- [ ] Dead-letter replay, monitoring, audit exports and operational runbooks.
+- [ ] mTLS/OAuth, token rotation, rate limits, load/partition/recovery tests and clinical acceptance.
+
+## Release gates
+
+Do not describe the product as production-ready until source capture, inbound resource application, bootstrap/reconciliation, conflict handling, security review and multi-site clinical acceptance have passed end-to-end tests against supported OpenMRS versions.
