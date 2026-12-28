@@ -55,7 +55,7 @@ Atomfeed publishing coverage depends on the modules and version in the implement
 
 ## Common normalization rules
 
-- Map OpenMRS resource classes to stable resource types such as `Patient`, `Encounter`, `Observation`, `Visit`, `Order` and `Location`.
+- Prefer typed service lifecycle events for normal OpenMRS 2.9+ writes. Add CDC only for demonstrated coverage gaps (e.g. raw SQL or cascades) and reconcile periodically.\n- Map OpenMRS resource classes to stable resource types such as `Patient`, `Encounter`, `Observation`, `Visit`, `Order` and `Location`.
 - Map create/update to `UPSERT`; preserve void and delete as distinct operations (`VOID` and `DELETE`).
 - Preserve the OpenMRS UUID as the resource identity. Never use numeric database IDs as cross-site identifiers.
 - Include a source revision or version when one is reliably available.
