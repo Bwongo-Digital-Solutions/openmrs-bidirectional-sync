@@ -51,7 +51,7 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
     @Override
     public String connectorId() { return properties.getOpenmrsAtomfeedConnectorId(); }
 
-    @Scheduled(fixedDelayString = "${sync.openmrs-atomfeed.poll-interval-ms:15000}")
+    @Scheduled(fixedDelayString = "${sync.openmrs-atomfeed-poll-interval-ms:15000}")
     @Override
     public void pollOnce() {
         if (!properties.isOpenmrsAtomfeedEnabled()) return;
@@ -154,7 +154,7 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
                 try { updated = OffsetDateTime.parse(updatedText).toInstant(); }
                 catch (Exception ignored) { /* entry ID still provides stable idempotency */ }
             }
-            entries.add(new FeedEntry(id.trim(), resourceUrl.trim(), normalizeType(category), updated));
+            entries.add(new FeedEntry(id.trim(), resourceUrl == null ? null : resourceUrl.trim(), normalizeType(category), updated));
         }
         String previous = null;
         NodeList links = root.getElementsByTagNameNS("*", "link");
