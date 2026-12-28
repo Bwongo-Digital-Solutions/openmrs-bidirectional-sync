@@ -20,7 +20,8 @@ public class AdminTokenFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return path.startsWith("/actuator/health")
                 || ("POST".equalsIgnoreCase(request.getMethod())
-                && path.matches(".*/api/v1/peers/[^/]+/events"));
+                && (path.matches(".*/api/v1/peers/[^/]+/events")
+                || path.equals("/api/v1/adapters/openmrs/events")));
     }
 
     @Override
