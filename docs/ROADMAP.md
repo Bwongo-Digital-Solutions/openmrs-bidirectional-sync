@@ -9,7 +9,7 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [x] Peer-specific authentication and outbound delivery with retries.
 - [x] Initial event envelope and origin/visited-site loop protection.
 - [x] Generic source-ingestion API, durable connector registration, independent credentials and connector health.
-- [x] Two-agent HTTP end-to-end test with independent MySQL databases, bidirectional exchange and duplicate-delivery verification.\n- [ ] Network-partition/outage recovery, process restart and persistent-queue recovery tests.
+- [x] Two-agent HTTP end-to-end test with independent MySQL databases, bidirectional exchange, duplicate-delivery verification, destination outage/retry and destination restart persistence.
 
 ## Connector framework and OpenMRS integration
 - [x] Define a source connector SPI and stable source identity/checkpoint contract.
