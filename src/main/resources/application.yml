@@ -30,5 +30,6 @@ management:
 sync:
   site-id: ${SYNC_SITE_ID:site-a}
   admin-token: ${SYNC_ADMIN_TOKEN:local-development-only}
+  adapter-token: ${SYNC_ADAPTER_TOKEN:}
   delivery-interval-ms: ${SYNC_DELIVERY_INTERVAL_MS:5000}
   max-attempts: ${SYNC_MAX_ATTEMPTS:12}
