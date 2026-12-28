@@ -8,6 +8,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -76,6 +77,25 @@ class TwoAgentMySqlEndToEndTest {
         await(() -> inboxCount(siteA, ADMIN_A, fromB) == 1, Duration.ofSeconds(25),
                 "Site A did not receive Site B event");
         assertEquals(1, inboxCount(siteA, ADMIN_A, fromB));
+
+        // Simulate a site outage. The sender must retain the delivery for retry.
+        ((WebServerApplicationContext) siteB).getWebServer().stop();
+        UUID duringOutage = UUID.randomUUID();
+        postEvent(clientA, ADMIN_A, event(duringOutage, "site-a", "synthetic-during-outage"));
+        TimeUnit.SECONDS.sleep(2);
+
+        // Restart the destination process against the same independent MySQL database.
+        siteB.close();
+        siteB = startAgent("site-b", ADMIN_B, DB_B);
+        urlB = baseUrl(siteB);
+        clientB = RestClient.builder().baseUrl(urlB).build();
+        registerPeer(clientA, ADMIN_A, "site-b", urlB);
+
+        await(() -> inboxCount(siteB, ADMIN_B, duringOutage) == 1, Duration.ofSeconds(35),
+                "Queued event was not delivered after destination restart");
+        assertEquals(1, inboxCount(siteB, ADMIN_B, fromA),
+                "Previously accepted inbox event must survive destination restart");
+        assertEquals(1, inboxCount(siteB, ADMIN_B, duringOutage));
     }
 
     private static ConfigurableApplicationContext startAgent(String site, String admin, MySQLContainer<?> db) {
