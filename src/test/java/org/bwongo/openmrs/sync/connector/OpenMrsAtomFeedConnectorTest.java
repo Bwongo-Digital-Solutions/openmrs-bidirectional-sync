@@ -82,7 +82,7 @@ class OpenMrsAtomFeedConnectorTest {
                 mock(SyncStore.class), builder, new ObjectMapper());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> connector.processFeed(properties.getOpenmrsAtomfeedFeedUrl()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("same origin");
+                .hasMessageContaining("configured OpenMRS origin");
         server.verify();
     }
 }
