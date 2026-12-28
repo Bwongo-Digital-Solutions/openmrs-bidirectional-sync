@@ -28,9 +28,16 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 - Conservative conflict records; no silent last-write-wins.
 - Docker Compose and Maven CI.
 
+## OpenMRS event-source strategy
+
+- For OpenMRS Core 2.9+, prefer the native Spring event framework and a supported CDCEvent publisher for complete committed-change capture. Use transactional outbox listeners for supported OutboxableEvent types when application-level semantics are needed.
+- For older OpenMRS versions, provide an Atomfeed polling adapter and retrieve changed resources through REST/FHIR APIs.
+- Do not connect an external Debezium/Kafka deployment to OpenMRS tables by default. Embedded CDC is an optional source adapter, not the sync transport or the destination write mechanism.
+- Both adapters submit the same normalized SyncEvent envelope to `POST /api/v1/adapters/openmrs/events` using `SYNC_ADAPTER_TOKEN`.
+
 ## Integration work still required
 
-- OpenMRS Atomfeed/REST/FHIR2 change-capture and apply adapters.
+- OpenMRS 2.9+ CDCEvent / transactional event adapter, legacy Atomfeed adapter, and resource-specific apply adapters.
 - Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - Token rotation workflow, mTLS/OAuth options, rate limits and independent security review.
