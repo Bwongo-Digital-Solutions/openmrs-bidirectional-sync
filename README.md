@@ -2,21 +2,24 @@
 
 An offline-first, peer-to-peer synchronization agent for independently operating OpenMRS sites. Each site runs its own agent; any site can publish and receive changes. There is no required central hub.
 
-**Status: early foundation / not production-ready.** This repository establishes the service, persistence schema, authenticated API, event envelope, peer registry and deployment baseline. It is not yet a complete OpenMRS integration: production use requires a tested change-capture adapter and resource-specific apply adapter, plus clinical workflow validation.
+**Status: early foundation / not production-ready.** This repository establishes the service, MySQL persistence schema, authenticated API, event envelope, peer registry and deployment baseline. It is not yet a complete OpenMRS integration: production use requires tested change-capture and resource-specific apply adapters, plus clinical workflow validation.
 
-## Architecture
+## Recommended deployment architecture
+
+Run this engine as a separate service beside each OpenMRS installation. Use a small OpenMRS module/adapter for change capture and application through supported OpenMRS APIs. The engine owns its own MySQL database and must not write directly to OpenMRS clinical tables.
+
+This separation isolates sync queues and retries from the OpenMRS application lifecycle, permits independent upgrades, and supports peer-to-peer communication between facilities.
 
 ```text
-OpenMRS A -> capture adapter -> A outbox --HTTPS--> B inbox -> apply adapter -> OpenMRS B
-OpenMRS A <- apply adapter <- A inbox <--HTTPS-- B outbox <- capture adapter <- OpenMRS B
+OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-> OpenMRS adapter B <-> OpenMRS B
+                                           |                              |
+                                      MySQL A                         MySQL B
 ```
-
-The agent never writes directly to OpenMRS clinical database tables. Adapters must use supported OpenMRS APIs and preserve OpenMRS validation, audit and business rules.
 
 ## Foundation in this repository
 
 - Java 17 / Spring Boot service.
-- PostgreSQL persistence and Flyway schema for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
+- MySQL 8.4 persistence and Flyway schema for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
 - Authenticated API for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
 - Durable delivery queue schema (outbound peer transport/retry worker is not implemented yet).
@@ -43,6 +46,8 @@ cp .env.example .env
 # Edit .env and set strong unique secrets before starting.
 docker compose up --build
 ```
+
+The Compose stack starts a dedicated MySQL 8.4 database and the sync agent. It does not reuse the OpenMRS database.
 
 Health: `GET http://localhost:8090/actuator/health`
 
