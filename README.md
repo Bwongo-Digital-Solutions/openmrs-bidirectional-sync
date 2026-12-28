@@ -30,9 +30,10 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 
 ## OpenMRS event-source strategy
 
-- For OpenMRS Core 2.9+, prefer the native Spring event framework and a supported CDCEvent publisher for complete committed-change capture. Use transactional outbox listeners for supported OutboxableEvent types when application-level semantics are needed.
-- For older OpenMRS versions, provide an Atomfeed polling adapter and retrieve changed resources through REST/FHIR APIs.
-- Do not connect an external Debezium/Kafka deployment to OpenMRS tables by default. Embedded CDC is an optional source adapter, not the sync transport or the destination write mechanism.
+- For OpenMRS Core 2.9+, use typed Spring service lifecycle events as the primary application-level change source. Use the transactional outbox only after verifying the exact Core patch level and module-listener behavior in an integration test.
+- Treat the OpenMRS Debezium publisher / CDCEvent path as an optional completeness backstop for direct SQL and other writes that bypass service APIs. It requires MySQL binlog configuration and table filtering, and its row-level events need careful mapping back to OpenMRS resources.
+- For older OpenMRS versions, provide an Atomfeed polling adapter and retrieve changed resources through REST/FHIR APIs. Verify feed coverage for the installed modules; do not assume every clinical mutation is published.
+- Do not deploy a separate Kafka Connect stack by default. Embedded CDC is an optional source adapter, not the sync transport or the destination write mechanism.
 - All source adapters submit the same normalized SyncEvent envelope to `POST /api/v1/adapters/openmrs/events` using `SYNC_ADAPTER_TOKEN`.
 
 ## Integration work still required
@@ -62,12 +63,12 @@ Health: `GET http://localhost:8090/actuator/health`
 
 ## API overview
 
-Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token.
+Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. The local OpenMRS adapter uses the separate `Authorization: Bearer $SYNC_ADAPTER_TOKEN` credential.
 
 - `GET /api/v1/site` — local site identity.
 - `GET /api/v1/peers` — list registered peers (tokens are never returned).
 - `POST /api/v1/peers` — register/update a peer.
-- `POST /api/v1/events` — enqueue a locally captured event.
+- `POST /api/v1/events` — enqueue an event using the administrative API.\n- `POST /api/v1/adapters/openmrs/events` — submit a normalized OpenMRS event using the adapter token.
 - `POST /api/v1/peers/{siteId}/events` — receive an event from a peer (peer-specific shared-token authentication).
 - `GET /api/v1/inbox` — inspect received event metadata.
 - `GET /api/v1/conflicts` — inspect open conflicts.
