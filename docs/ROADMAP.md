@@ -17,7 +17,7 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [ ] Optional OpenMRS Core 2.9 OMOD: typed application-event capture and inbound apply through OpenMRS services.
 - [ ] Optional connectorless MySQL CDC/Debezium source with durable offsets, table filtering and resource resolution.
 - [ ] Complete Atomfeed support for delete/void events, full-history bootstrap, configurable feed sets and source-specific reconciliation.
-- [ ] REST/FHIR resource resolver and resource-specific destination apply adapters; no direct clinical database writes.
+- [x] Initial optional OpenMRS REST destination apply adapter for allowlisted Patient, Person, Encounter and Obs resources; durable retries and explicit applied/dead states.\n- [ ] Full resource-specific validation, UUID mapping, provenance, dependency ordering and FHIR destination adapters; no direct clinical database writes.
 - [ ] Resource allowlist, validation, provenance and audit handling.
 - [ ] Dependency-aware order for locations, concepts, patients, encounters, orders and observations.
 
