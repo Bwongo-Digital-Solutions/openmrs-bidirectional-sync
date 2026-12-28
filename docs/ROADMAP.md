@@ -8,7 +8,7 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [x] MySQL integration tests and Docker/Maven CI baseline.
 - [x] Peer-specific authentication and outbound delivery with retries.
 - [x] Initial event envelope and origin/visited-site loop protection.
-- [ ] Generic source-ingestion API, connector registration and connector health.
+- [x] Generic source-ingestion API, durable connector registration, independent credentials and connector health.
 - [ ] Two-agent MySQL end-to-end tests, including outage/recovery and duplicate delivery.
 
 ## Connector framework and OpenMRS integration
@@ -23,7 +23,7 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 
 ## Correctness and resilience
 - [ ] Bootstrap snapshots and resumable reconciliation.
-- [ ] Source checkpoints advanced only after durable engine acceptance.
+- [x] Source checkpoints advanced only after durable engine acceptance.
 - [ ] Version vectors/checkpoints and resource-specific conflict policies.
 - [ ] Voids, deletes, patient matching, UUID mapping and tombstones.
 - [ ] Loop prevention across multi-hop peer networks.
