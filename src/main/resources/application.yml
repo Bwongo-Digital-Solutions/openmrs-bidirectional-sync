@@ -42,3 +42,10 @@ sync:
   openmrs-atomfeed-username: ${OPENMRS_ATOMFEED_USERNAME:}
   openmrs-atomfeed-password: ${OPENMRS_ATOMFEED_PASSWORD:}
   openmrs-atomfeed-poll-interval-ms: ${OPENMRS_ATOMFEED_POLL_INTERVAL_MS:15000}
+
+  openmrs-rest-apply-enabled: ${OPENMRS_REST_APPLY_ENABLED:false}
+  openmrs-rest-base-url: ${OPENMRS_REST_BASE_URL:}
+  openmrs-rest-username: ${OPENMRS_REST_USERNAME:}
+  openmrs-rest-password: ${OPENMRS_REST_PASSWORD:}
+  openmrs-rest-resource-allowlist: ${OPENMRS_REST_RESOURCE_ALLOWLIST:Patient,Person,Encounter,Obs}
+  openmrs-rest-apply-interval-ms: ${OPENMRS_REST_APPLY_INTERVAL_MS:3000}
