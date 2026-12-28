@@ -107,6 +107,8 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
     }
 
     private void submit(FeedEntry entry, String feedUrl) throws Exception {
+        if (entry.resourceUrl() == null || entry.resourceUrl().isBlank())
+            throw new IllegalStateException("Atomfeed entry has no REST resource link; checkpoint was not advanced");
         URI resourceUri = resolveSameOrigin(feedUrl, entry.resourceUrl());
         String resourceJson = request(resourceUri, MediaType.APPLICATION_JSON);
         Map<String,Object> payload = json.readValue(resourceJson, new TypeReference<Map<String,Object>>() {});
@@ -146,7 +148,7 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
                 NodeList links = entry.getElementsByTagNameNS("*", "link");
                 if (links.getLength() > 0) resourceUrl = ((Element)links.item(0)).getAttribute("href");
             }
-            if (id == null || id.isBlank() || resourceUrl == null || resourceUrl.isBlank()) continue;
+            if (id == null || id.isBlank()) throw new IllegalArgumentException("Atomfeed entry is missing its stable ID");
             Instant updated = null;
             if (updatedText != null && !updatedText.isBlank()) {
                 try { updated = OffsetDateTime.parse(updatedText).toInstant(); }
