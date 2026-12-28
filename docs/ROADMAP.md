@@ -5,11 +5,11 @@
 - [x] Durable outbox/inbox tables and duplicate-event protection.
 - [x] Docker and Maven CI baseline.
 - [ ] PostgreSQL integration tests and two-agent end-to-end tests.
-- [ ] Peer-specific authentication and outbound delivery.
+- [x] Peer-specific authentication and outbound delivery.
 
 ## OpenMRS integration
 - [ ] Audit Atomfeed/REST/FHIR2 compatibility and implement change capture.
-- [ ] Apply adapter through supported OpenMRS APIs only.
+- [ ] Apply adapter through supported OpenMRS REST/FHIR2 APIs only.
 - [ ] Resource allowlist, validation, provenance and audit handling.
 - [ ] Dependency-aware order for locations, concepts, patients, encounters, orders and observations.
 
