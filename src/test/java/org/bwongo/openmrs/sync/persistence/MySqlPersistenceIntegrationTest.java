@@ -62,6 +62,44 @@ class MySqlPersistenceIntegrationTest {
     }
 
     @Test
+    void deadLetterCanBeReplayedWithAnAuditedFreshRetryCycle() {
+        int originalMaxAttempts = properties.getMaxAttempts();
+        properties.setMaxAttempts(1);
+        try {
+            UUID id = UUID.randomUUID();
+            SyncEvent event = new SyncEvent(id, "remote-site-" + id, "Patient",
+                    "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
+
+            assertThat(store.receive(event)).isTrue();
+            var claimed = store.claimInboxWork().orElseThrow();
+            assertThat(claimed.eventId()).isEqualTo(id.toString());
+            assertThat(claimed.attempts()).isEqualTo(1);
+
+            store.markInboxFailed(claimed, "Destination temporarily unavailable");
+            assertThat(store.inboxStatus(id.toString())).contains("DEAD");
+            assertThat(store.replayDeadInbox(id.toString())).isTrue();
+            assertThat(store.inboxStatus(id.toString())).contains("RECEIVED");
+
+            Map<String,Object> audit = db.queryForMap(
+                    "SELECT attempt_count,replay_count,last_replayed_at,last_error FROM sync_inbox WHERE event_id=?",
+                    id.toString());
+            assertThat(((Number) audit.get("attempt_count")).intValue()).isZero();
+            assertThat(((Number) audit.get("replay_count")).intValue()).isEqualTo(1);
+            assertThat(audit.get("last_replayed_at")).isNotNull();
+            assertThat(audit.get("last_error")).isNull();
+
+            var replayed = store.claimInboxWork().orElseThrow();
+            assertThat(replayed.eventId()).isEqualTo(id.toString());
+            assertThat(replayed.attempts()).isEqualTo(1);
+            store.markInboxApplied(id.toString());
+            assertThat(store.inboxStatus(id.toString())).contains("APPLIED");
+            assertThat(store.replayDeadInbox(id.toString())).isFalse();
+        } finally {
+            properties.setMaxAttempts(originalMaxAttempts);
+        }
+    }
+
+    @Test
     void checkpointAdvancesOnlyWithNewDurableEventAcceptance() {
         connectors.register("it-checkpoint", "CUSTOM", "Checkpoint test");
         SyncEvent event = new SyncEvent(UUID.randomUUID(), properties.getSiteId(), "Patient",
