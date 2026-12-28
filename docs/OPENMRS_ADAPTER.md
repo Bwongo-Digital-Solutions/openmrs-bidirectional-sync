@@ -84,3 +84,10 @@ The standalone engine now exposes a connector-neutral ingestion route alongside 
 The standalone engine includes an optional source connector. It polls an Atomfeed URL, reads entry IDs/categories/REST links, fetches canonical resource JSON through OpenMRS REST, and submits stable event IDs to the engine's connector registry and outbox. Configuration is documented in the README.
 
 This engine-side integration does not require an OMOD. It currently emits UPSERT events only; inbound resource application and delete/void semantics are not implemented.
+
+
+## Optional OpenMRS REST destination connector
+
+The standalone engine can apply received inbox events through OpenMRS REST Web Services when `OPENMRS_REST_APPLY_ENABLED=true`. Configure the REST v1 base URL, a dedicated OpenMRS integration account, and a narrow `OPENMRS_REST_RESOURCE_ALLOWLIST`. The initial implementation supports Patient, Person, Encounter and Obs by default. Existing resources are updated using OpenMRS REST partial-update POST semantics; missing resources are created by POSTing to the collection endpoint. Clinical DELETE/VOID requests use REST DELETE without `purge=true`. Network requests are made outside inbox-claim transactions. Failed applies use durable exponential retries and become `DEAD` after the configured maximum attempts.
+
+The adapter does not guarantee that arbitrary resources can be created: required references (concepts, encounter types, locations, providers, care settings, etc.) must already exist and be mapped at the destination. It does not yet implement a complete dependency graph, patient identity matching, cross-site UUID mapping, or resource-specific conflict merge policies. Keep it disabled until validated against the exact OpenMRS and REST module versions and a non-production dataset.
