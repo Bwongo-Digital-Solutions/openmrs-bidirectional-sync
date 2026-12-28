@@ -28,7 +28,6 @@ The engine must never write directly to OpenMRS clinical tables. CDC may read th
                ▼                                           │
   ┌─────────────────────────┐       HTTPS       ┌─────────────────────────┐
   │   Standalone Sync A     │◄─────────────────►│   Standalone Sync B     │
-  │                         │                    │                         │
   │ queues, peers, routing, │                    │ queues, peers, routing, │
   │ dedupe, retries,        │                    │ dedupe, retries,        │
   │ conflicts, checkpoints │                    │ conflicts, checkpoints │
@@ -61,14 +60,15 @@ Each site can operate independently during network outages. Events are durably q
 
 ## Integration work still required
 
-- Generic authenticated source-ingestion contract and connector identity/health management.
-- OpenMRS Core 2.9 OMOD connector (optional), CDC connector (optional) and legacy Atomfeed connector (optional).
-- REST/FHIR resource resolver and resource-specific inbound apply adapters.
-- Full bootstrap/reconciliation, dependency ordering and checkpoints.
-- Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
-- Token rotation, mTLS/OAuth options, rate limits and independent security review.
-- End-to-end tests against exact ClinicHIS/OpenMRS module versions.
-- Admin UI, monitoring dashboards and operational runbooks.
+- [x] Initial connector-neutral event ingestion route: `POST /api/v1/connectors/{connectorId}/events`.
+- [ ] Durable connector registry, connector-specific credentials and connector health/checkpoint management.
+- [ ] OpenMRS Core 2.9 OMOD connector (optional), CDC connector (optional) and legacy Atomfeed connector (optional).
+- [ ] REST/FHIR resource resolver and resource-specific inbound apply adapters.
+- [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
+- [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
+- [ ] Token rotation, mTLS/OAuth options, rate limits and independent security review.
+- [ ] End-to-end tests against exact ClinicHIS/OpenMRS module versions.
+- [ ] Admin UI, monitoring dashboards and operational runbooks.
 
 Do not deploy with sample credentials or expose the management API to the public internet.
 
@@ -88,15 +88,14 @@ Health: `GET http://localhost:8090/actuator/health`
 
 ## API overview
 
-Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. Local source connectors currently submit normalized events to `POST /api/v1/adapters/openmrs/events` using `SYNC_ADAPTER_TOKEN`; this is the existing OpenMRS-specific ingestion route and will be generalized as the connector API evolves.
+Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. Source connectors use `SYNC_CONNECTOR_TOKEN` with the connector-neutral event endpoint:
 
+- `POST /api/v1/connectors/{connectorId}/events` — submit a normalized event from any registered-in-configuration connector ID (for example, `openmrs-omod`, `debezium-mysql`, `atomfeed` or `rest-fhir`). The current endpoint authenticates using one shared connector token; connector-specific credential registration is future work.
+- `POST /api/v1/adapters/openmrs/events` — legacy OpenMRS-specific route, retained for backward compatibility; accepts `SYNC_CONNECTOR_TOKEN` or the legacy `SYNC_ADAPTER_TOKEN`.
 - `GET /api/v1/site` — local site identity.
-- `GET /api/v1/peers` — list registered peers (tokens are never returned).
-- `POST /api/v1/peers` — register/update a peer.
+- `GET /api/v1/peers` and `POST /api/v1/peers` — peer management.
 - `POST /api/v1/events` — enqueue an event using the administrative API.
-- `POST /api/v1/adapters/openmrs/events` — current OpenMRS event-ingestion endpoint.
 - `POST /api/v1/peers/{siteId}/events` — receive an event from a peer.
-- `GET /api/v1/inbox` — inspect received event metadata.
-- `GET /api/v1/conflicts` — inspect open conflicts.
+- `GET /api/v1/inbox`, `GET /api/v1/conflicts`, `GET /api/v1/metrics/summary` — inspect synchronization state.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/OPENMRS_ADAPTER.md](docs/OPENMRS_ADAPTER.md).
