@@ -62,7 +62,8 @@ Each site can operate independently during network outages. Events are durably q
 
 - [x] Initial connector-neutral event ingestion route: `POST /api/v1/connectors/{connectorId}/events`.
 - [x] Durable connector registry, independent connector credentials (PBKDF2 token hashes), connector health and source checkpoints; checkpoint updates share the event-acceptance transaction.
-- [ ] OpenMRS Core 2.9 OMOD connector (optional), CDC connector (optional) and legacy Atomfeed connector (optional).
+- [x] First optional OpenMRS Atomfeed polling connector: reads feed entries, fetches REST `v=full` resources, normalizes UPSERT events and uses the connector registry's durable cursor.
+- [ ] OpenMRS Core 2.9 OMOD connector (optional) and CDC connector (optional).
 - [ ] REST/FHIR resource resolver and resource-specific inbound apply adapters.
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
@@ -71,6 +72,20 @@ Each site can operate independently during network outages. Events are durably q
 - [ ] Admin UI, monitoring dashboards and operational runbooks.
 
 Do not deploy with sample credentials or expose the management API to the public internet.
+
+## Optional OpenMRS Atomfeed source connector
+
+The standalone engine can optionally poll an OpenMRS Atomfeed feed and fetch each entry's linked REST resource (`v=full`). It sends normalized `UPSERT` events into its own durable outbox; it does not install an OMOD, connect to the OpenMRS database, or apply inbound clinical data.
+
+1. Register a connector using the admin API with connector ID `openmrs-atomfeed` and type `ATOMFEED`.
+2. Save the one-time returned token as `OPENMRS_ATOMFEED_CONNECTOR_TOKEN`.
+3. Set `OPENMRS_ATOMFEED_FEED_URL` to an Atomfeed endpoint, for example `https://openmrs.example.org/openmrs/ws/atomfeed/patient/recent`.
+4. If OpenMRS requires HTTP Basic authentication, set `OPENMRS_ATOMFEED_USERNAME` and `OPENMRS_ATOMFEED_PASSWORD`.
+5. Set `OPENMRS_ATOMFEED_ENABLED=true` and restart the sync agent.
+
+The connector polls at `OPENMRS_ATOMFEED_POLL_INTERVAL_MS`, stores each accepted Atom entry ID as its source cursor, and follows `prev-archive` links (up to 25 pages) to locate the saved cursor. Resource links must resolve to the same origin as the configured feed URL.
+
+Current scope is deliberately conservative: only entries with a stable ID and REST resource link are processed, as `UPSERT`. An unresolved entry stops the poll without advancing beyond it. Delete/void semantics, per-resource allowlists, full-history bootstrap and source-specific reconciliation remain future work. Test against a non-production OpenMRS instance before enabling at a live facility.
 
 ## Run
 
