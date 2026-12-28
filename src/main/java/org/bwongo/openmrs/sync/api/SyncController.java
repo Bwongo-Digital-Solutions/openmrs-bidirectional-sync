@@ -75,6 +75,19 @@ public class SyncController {
         return store.inbox(limit);
     }
 
+    @PostMapping("/inbox/{eventId}/replay")
+    public ResponseEntity<Map<String, Object>> replayDeadLetter(@PathVariable String eventId) {
+        if (store.replayDeadInbox(eventId)) {
+            return ResponseEntity.accepted().body(Map.of(
+                    "eventId", eventId, "status", "RECEIVED", "message", "Dead-letter event queued for replay"));
+        }
+        Optional<String> status = store.inboxStatus(eventId);
+        if (status.isEmpty()) return ResponseEntity.notFound().build();
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "eventId", eventId, "status", status.get(),
+                "error", "Only events in DEAD state can be replayed"));
+    }
+
     @GetMapping("/conflicts")
     public List<Map<String, Object>> conflicts() {
         return store.conflicts();
