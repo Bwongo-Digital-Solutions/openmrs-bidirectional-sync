@@ -100,15 +100,14 @@ class TwoAgentMySqlEndToEndTest {
 
     private static ConfigurableApplicationContext startAgent(String site, String admin, MySQLContainer<?> db) {
         return new SpringApplicationBuilder(SyncApplication.class).web(WebApplicationType.SERVLET)
-                .properties("server.port=0",
-                        "spring.datasource.url=" + db.getJdbcUrl(),
-                        "spring.datasource.username=" + db.getUsername(),
-                        "spring.datasource.password=" + db.getPassword(),
-                        "spring.jpa.hibernate.ddl-auto=validate",
-                        "spring.flyway.enabled=true",
-                        "sync.site-id=" + site, "sync.admin-token=" + admin,
-                        "sync.max-attempts=100", "sync.delivery-interval-ms=100")
-                .run();
+                .run("--server.port=0",
+                        "--spring.datasource.url=" + db.getJdbcUrl(),
+                        "--spring.datasource.username=" + db.getUsername(),
+                        "--spring.datasource.password=" + db.getPassword(),
+                        "--spring.jpa.hibernate.ddl-auto=validate",
+                        "--spring.flyway.enabled=true",
+                        "--sync.site-id=" + site, "--sync.admin-token=" + admin,
+                        "--sync.max-attempts=100", "--sync.delivery-interval-ms=100");
     }
 
     private static String baseUrl(ConfigurableApplicationContext context) {
