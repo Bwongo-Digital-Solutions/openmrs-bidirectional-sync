@@ -77,6 +77,12 @@ public class ConnectorRegistryService {
             throw new NoSuchElementException("Connector not found");
     }
 
+    public String sourceCursor(String id) {
+        List<String> values = db.query("SELECT source_cursor FROM sync_connector_checkpoint WHERE connector_id=?", (rs,n) -> rs.getString(1), id);
+        if (values.isEmpty()) throw new NoSuchElementException("Connector checkpoint not found");
+        return values.get(0);
+    }
+
     public List<ConnectorStatus> list() {
         return db.query("SELECT c.connector_id,c.connector_type,c.display_name,c.enabled,c.last_seen_at,c.last_accepted_at,k.source_cursor,k.last_event_id,k.accepted_events FROM sync_connector c JOIN sync_connector_checkpoint k ON k.connector_id=c.connector_id ORDER BY c.connector_id",
                 (rs,n) -> new ConnectorStatus(rs.getString("connector_id"),rs.getString("connector_type"),
