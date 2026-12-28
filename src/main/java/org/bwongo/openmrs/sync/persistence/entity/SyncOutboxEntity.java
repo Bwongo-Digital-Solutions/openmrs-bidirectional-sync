@@ -10,7 +10,7 @@ import java.util.Map;
 @Entity
 @Table(name = "sync_outbox")
 public class SyncOutboxEntity {
-    @Id @Column(name="event_id", length=36) private String eventId;
+    @Id @Column(name="event_id", length=36, columnDefinition="char(36)") private String eventId;
     @Column(name="origin_site_id", nullable=false, length=128) private String originSiteId;
     @Column(name="resource_type", nullable=false, length=128) private String resourceType;
     @Column(name="resource_uuid", nullable=false, length=128) private String resourceUuid;
