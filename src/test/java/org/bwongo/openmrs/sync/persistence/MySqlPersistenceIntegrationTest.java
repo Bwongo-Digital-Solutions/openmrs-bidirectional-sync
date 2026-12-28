@@ -2,6 +2,14 @@ package org.bwongo.openmrs.sync.persistence;
 
 import org.bwongo.openmrs.sync.persistence.entity.SyncPeerEntity;
 import org.bwongo.openmrs.sync.persistence.repository.SyncPeerRepository;
+import org.bwongo.openmrs.sync.service.ConnectorRegistryService;
+import org.bwongo.openmrs.sync.service.SyncStore;
+import org.bwongo.openmrs.sync.config.SyncProperties;
+import org.bwongo.openmrs.sync.model.SyncEvent;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,8 +29,11 @@ class MySqlPersistenceIntegrationTest {
         registry.add("spring.datasource.password", () -> System.getenv("MYSQL_TEST_PASSWORD"));
     }
 
-    @Autowired
-    SyncPeerRepository peers;
+    @Autowired SyncPeerRepository peers;
+    @Autowired ConnectorRegistryService connectors;
+    @Autowired SyncStore store;
+    @Autowired SyncProperties properties;
+    @Autowired JdbcTemplate db;
 
     @Test
     void flywaySchemaValidatesAgainstHibernateAndPersistsPeer() {
