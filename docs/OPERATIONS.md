@@ -56,3 +56,19 @@ The dashboard requests the authenticated local site, metrics, inbox and conflict
 `stop` stops containers without deleting persistent database data. `down` removes containers and network but retains the named MySQL volume. Do not use `docker compose down -v` unless intentionally deleting the sync database after a verified backup.
 
 For a two-site staging setup (one local/on-premises agent and one cloud agent), VPN/TLS connectivity, peer registration, synthetic event verification and optional OpenMRS connector configuration, see [Two-site deployment and synchronization smoke test](TWO_SITE_DEPLOYMENT.md). This procedure is not production approval.
+
+
+## Container build troubleshooting
+
+The application image runs as the non-root numeric UID `10001`; the Dockerfile intentionally does not create a named `sync` account. Some Java base-image variants already contain an account named `sync`, and attempting to create it again can fail the image build with `useradd: user 'sync' already exists`.
+
+After pulling this fix, rebuild and start the stack with:
+
+```bash
+git pull origin main
+./scripts/start.sh
+docker compose ps
+curl -i http://127.0.0.1:8090/actuator/health
+```
+
+The health endpoint should return HTTP 200 with status `UP`. Keep the `.env` file private and do not commit site-specific credentials or peer tokens.
