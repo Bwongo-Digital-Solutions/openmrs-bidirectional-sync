@@ -21,6 +21,10 @@ public class DeliveryQueue {
 
     @Transactional
     public List<DeliveryTask> claimBatch(int limit) {
+        db.update("""
+                UPDATE sync_delivery SET status='PENDING'
+                WHERE status='SENDING' AND updated_at < DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 10 MINUTE)
+                """);
         List<DeliveryTask> tasks = db.query("""
                 SELECT o.event_id, o.origin_site_id, o.resource_type, o.resource_uuid,
                        o.operation, o.base_version, CAST(o.payload AS CHAR) AS payload,
