@@ -25,7 +25,7 @@ The Standalone Sync Engine is the product and owns distributed synchronization b
 - [ ] Bootstrap snapshots and resumable reconciliation.
 - [x] Source checkpoints advanced only after durable engine acceptance.
 - [ ] Version vectors/checkpoints and resource-specific conflict policies.
-- [ ] Voids, deletes, patient matching, UUID mapping and tombstones.
+- [ ] Voids, deletes, patient matching, UUID mapping and tombstones (DELETE/VOID deliberately disabled in the REST adapter until semantics are validated).
 - [ ] Loop prevention across multi-hop peer networks.
 - [x] Authenticated dead-letter replay for inbox events, with replay audit fields and MySQL integration coverage.
 - [ ] Monitoring, audit exports and operational runbooks.
