@@ -37,13 +37,9 @@ The adapter must only submit events whose `originSiteId` equals the local agent'
 
 ### OpenMRS Core 2.9+
 
-OpenMRS Core 2.9.x documents a Spring application event framework with:
-- Service-level events for save, retire, unretire, void, unvoid and purge operations.
-- Database-level events on Hibernate flush.
-- `OutboxableEvent` and `@OutboxEventListener` for events persisted in the same transaction and handled asynchronously.
-- `CDCEvent` for committed database changes, including changes made through raw SQL, when a CDC publisher is installed.
+OpenMRS Core 2.9.x provides a Spring application-event framework with typed service lifecycle events for operations such as save, void, unvoid, retire, unretire and purge. These events carry OpenMRS entities and are the preferred starting point for semantic synchronization. Where supported and verified on the exact Core patch level, `OutboxableEvent` plus `@OutboxEventListener` can persist events in the source transaction and deliver them asynchronously. Test module-defined listeners against the exact deployed Core build before depending on this path; event/outbox behavior has had version-specific issues.
 
-Evaluate the OpenMRS Debezium publisher/module for producing `CDCEvent` instances on the exact OpenMRS and MySQL versions in the target distro. CDC is the preferred completeness signal where its publisher is supported and operationally acceptable. Application-level events can provide useful business context, but avoid publishing the same logical change twice.
+The separate OpenMRS Debezium publisher can emit `CDCEvent` instances for committed database changes, including writes that bypass service APIs. Treat this as an optional completeness backstop, not the default first implementation: CDC is row/table-oriented, requires MySQL binlog privileges and durable offset/history storage, and may emit framework-table noise unless tables are filtered. Its payloads must be mapped or refetched into OpenMRS resources before they become sync events.
 
 Do not assume that an arbitrary external Debezium/Kafka deployment automatically produces OpenMRS `CDCEvent` objects. The OpenMRS publisher integration is a separate component that must be installed, configured and tested.
 
@@ -55,7 +51,8 @@ Atomfeed publishing coverage depends on the modules and version in the implement
 
 ## Common normalization rules
 
-- Prefer typed service lifecycle events for normal OpenMRS 2.9+ writes. Add CDC only for demonstrated coverage gaps (e.g. raw SQL or cascades) and reconcile periodically.\n- Map OpenMRS resource classes to stable resource types such as `Patient`, `Encounter`, `Observation`, `Visit`, `Order` and `Location`.
+- Prefer typed service lifecycle events for normal OpenMRS 2.9+ writes. Add CDC only for demonstrated coverage gaps (e.g. raw SQL or cascades) and reconcile periodically.
+- Map OpenMRS resource classes to stable resource types such as `Patient`, `Encounter`, `Observation`, `Visit`, `Order` and `Location`.
 - Map create/update to `UPSERT`; preserve void and delete as distinct operations (`VOID` and `DELETE`).
 - Preserve the OpenMRS UUID as the resource identity. Never use numeric database IDs as cross-site identifiers.
 - Include a source revision or version when one is reliably available.
