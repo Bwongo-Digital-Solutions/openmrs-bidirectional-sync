@@ -58,7 +58,7 @@ class OpenMrsRestDestinationConnectorTest {
     }
 
     @Test
-    void rejectsUnallowlistedTypesAndNeverPurgesForVoid() {
+    void rejectsUnallowlistedTypesAndDisablesUnvalidatedDeleteAndVoidOperations() {
         SyncProperties p = properties();
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
@@ -66,6 +66,12 @@ class OpenMrsRestDestinationConnectorTest {
         assertThatThrownBy(() -> connector.apply(new InboxWorkItem("event-3", "site-a",
                 "User", "user-uuid", "UPSERT", null, Map.of("uuid", "user-uuid"), 1)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not enabled");
+        assertThatThrownBy(() -> connector.apply(new InboxWorkItem("event-4", "site-a",
+                "Patient", "patient-uuid", "VOID", null, Map.of("voidReason", "test"), 1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("DELETE/VOID is disabled");
+        assertThatThrownBy(() -> connector.apply(new InboxWorkItem("event-5", "site-a",
+                "Patient", "patient-uuid", "DELETE", null, Map.of(), 1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("DELETE/VOID is disabled");
         server.verify();
     }
 }
