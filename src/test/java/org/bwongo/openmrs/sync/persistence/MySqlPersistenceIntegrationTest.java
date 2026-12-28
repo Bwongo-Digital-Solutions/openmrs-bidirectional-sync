@@ -48,4 +48,31 @@ class MySqlPersistenceIntegrationTest {
         assertThat(stored.getBaseUrl()).isEqualTo("https://peer.example.org");
         assertThat(stored.isEnabled()).isTrue();
     }
+
+    @Test
+    void connectorRegistryStoresOnlyTokenHashAndDisablesAuthentication() {
+        var registration = connectors.register("it-mysql-cdc", "MYSQL_CDC", "Integration CDC");
+        assertThat(registration.token()).isNotBlank();
+        assertThat(connectors.authenticate("it-mysql-cdc", registration.token())).isTrue();
+        Map<String,Object> row = db.queryForMap("SELECT token_salt,token_hash FROM sync_connector WHERE connector_id=?", "it-mysql-cdc");
+        assertThat(row.get("token_hash")).isNotEqualTo(registration.token());
+        assertThat(connectors.list()).anySatisfy(c -> assertThat(c.connectorId()).isEqualTo("it-mysql-cdc"));
+        connectors.setEnabled("it-mysql-cdc", false);
+        assertThat(connectors.authenticate("it-mysql-cdc", registration.token())).isFalse();
+    }
+
+    @Test
+    void checkpointAdvancesOnlyWithNewDurableEventAcceptance() {
+        connectors.register("it-checkpoint", "CUSTOM", "Checkpoint test");
+        SyncEvent event = new SyncEvent(UUID.randomUUID(), properties.getSiteId(), "Patient",
+                "patient-checkpoint", "UPSERT", null, Map.of("uuid","patient-checkpoint"), List.of());
+        assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:100", store)).isTrue();
+        assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:200", store)).isFalse();
+        Map<String,Object> checkpoint = db.queryForMap(
+                "SELECT source_cursor,last_event_id,accepted_events FROM sync_connector_checkpoint WHERE connector_id=?",
+                "it-checkpoint");
+        assertThat(checkpoint.get("source_cursor")).isEqualTo("binlog.000001:100");
+        assertThat(checkpoint.get("last_event_id")).isEqualTo(event.eventId().toString());
+        assertThat(((Number)checkpoint.get("accepted_events")).longValue()).isEqualTo(1L);
+    }
 }
