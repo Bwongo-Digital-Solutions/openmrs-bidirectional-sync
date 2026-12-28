@@ -35,11 +35,10 @@ sync:
   delivery-interval-ms: ${SYNC_DELIVERY_INTERVAL_MS:5000}
   max-attempts: ${SYNC_MAX_ATTEMPTS:12}
 
-  openmrs-atomfeed:
-    enabled: ${OPENMRS_ATOMFEED_ENABLED:false}
-    connector-id: ${OPENMRS_ATOMFEED_CONNECTOR_ID:openmrs-atomfeed}
-    connector-token: ${OPENMRS_ATOMFEED_CONNECTOR_TOKEN:}
-    feed-url: ${OPENMRS_ATOMFEED_FEED_URL:}
-    username: ${OPENMRS_ATOMFEED_USERNAME:}
-    password: ${OPENMRS_ATOMFEED_PASSWORD:}
-    poll-interval-ms: ${OPENMRS_ATOMFEED_POLL_INTERVAL_MS:15000}
+  openmrs-atomfeed-enabled: ${OPENMRS_ATOMFEED_ENABLED:false}
+  openmrs-atomfeed-connector-id: ${OPENMRS_ATOMFEED_CONNECTOR_ID:openmrs-atomfeed}
+  openmrs-atomfeed-connector-token: ${OPENMRS_ATOMFEED_CONNECTOR_TOKEN:}
+  openmrs-atomfeed-feed-url: ${OPENMRS_ATOMFEED_FEED_URL:}
+  openmrs-atomfeed-username: ${OPENMRS_ATOMFEED_USERNAME:}
+  openmrs-atomfeed-password: ${OPENMRS_ATOMFEED_PASSWORD:}
+  openmrs-atomfeed-poll-interval-ms: ${OPENMRS_ATOMFEED_POLL_INTERVAL_MS:15000}
