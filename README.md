@@ -19,7 +19,7 @@ The agent never writes directly to OpenMRS clinical database tables. Adapters mu
 - PostgreSQL persistence and Flyway schema for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
 - Authenticated API for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
-- Scheduled delivery worker with retry/backoff.
+- Durable delivery queue schema (outbound peer transport/retry worker is not implemented yet).
 - Conservative conflict records; no silent last-write-wins.
 - Docker Compose and Maven CI.
 
