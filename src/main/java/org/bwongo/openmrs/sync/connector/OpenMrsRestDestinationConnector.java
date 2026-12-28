@@ -49,12 +49,8 @@ public class OpenMrsRestDestinationConnector {
 
         switch (item.operation().toUpperCase(Locale.ROOT)) {
             case "UPSERT" -> upsert(collection, resource, item);
-            case "DELETE", "VOID" -> {
-                if (!Set.of("PATIENT", "PERSON", "ENCOUNTER", "OBS", "OBSERVATION").contains(type)) {
-                    throw new IllegalArgumentException("Delete/void is not enabled for metadata or this resource type: " + item.resourceType());
-                }
-                http.delete().uri(resource).headers(this::authenticate).retrieve().toBodilessEntity();
-            }
+            case "DELETE", "VOID" -> throw new IllegalArgumentException(
+                    "DELETE/VOID is disabled until OpenMRS void semantics, reason handling and tombstone reconciliation are validated");
             default -> throw new IllegalArgumentException("Unsupported inbound operation: " + item.operation());
         }
     }
