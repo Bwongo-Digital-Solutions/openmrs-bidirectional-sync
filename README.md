@@ -20,11 +20,11 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 
 - Java 17 / Spring Boot service.
 - MySQL 8.4 persistence, Hibernate/JPA entities and Spring Data repositories for peers, outbox, delivery, inbox, conflicts and checkpoints; Flyway owns versioned schema migrations. Hibernate runs with `ddl-auto: validate`; it does not mutate production schemas.
-- MySQL 8.4 Testcontainers integration test that starts the real migration and validates Hibernate mappings against the migrated schema.
-- JDBC remains in use for transactional queue operations and optimized SQL queries. for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
+- MySQL 8.4 integration test that starts the real migration and validates Hibernate mappings against the migrated schema (using a MySQL service in CI).
+- JDBC remains in use for transactional queue operations and optimized SQL queries; JPA repositories currently cover peer persistence and map the core tables.
 - Authenticated API for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
-- Durable delivery queue schema (outbound peer transport/retry worker is not implemented yet).
+- Scheduled outbound peer delivery worker with durable claims, peer Bearer authentication, retry backoff, dead-letter status and crash recovery.
 - Conservative conflict records; no silent last-write-wins.
 - Docker Compose and Maven CI.
 
@@ -33,7 +33,7 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 - OpenMRS Atomfeed/REST/FHIR2 change-capture and apply adapters.
 - Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
-- Per-peer authentication/authorization, token rotation, mTLS/OAuth, rate limits and security review.
+- Token rotation workflow, mTLS/OAuth options, rate limits and independent security review.
 - End-to-end tests against the exact ClinicHIS/OpenMRS module versions.
 - Admin UI, monitoring dashboards and operational runbooks.
 
@@ -55,13 +55,13 @@ Health: `GET http://localhost:8090/actuator/health`
 
 ## API overview
 
-All API routes except health require `Authorization: Bearer $SYNC_ADMIN_TOKEN`.
+Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token.
 
 - `GET /api/v1/site` — local site identity.
 - `GET /api/v1/peers` — list registered peers (tokens are never returned).
 - `POST /api/v1/peers` — register/update a peer.
 - `POST /api/v1/events` — enqueue a locally captured event.
-- `POST /api/v1/peers/{siteId}/events` — receive an event from a peer (initial prototype uses the admin bearer gate; replace with peer-specific auth before production).
+- `POST /api/v1/peers/{siteId}/events` — receive an event from a peer (peer-specific shared-token authentication).
 - `GET /api/v1/inbox` — inspect received event metadata.
 - `GET /api/v1/conflicts` — inspect open conflicts.
 
