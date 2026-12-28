@@ -42,7 +42,7 @@ public class OpenMrsAdapterController {
     }
 
     private boolean validAdapterToken(String authorization) {
-        String expected = properties.getAdapterToken();
+        String expected = properties.getConnectorToken();
         if (expected == null || expected.isBlank() || authorization == null
                 || !authorization.startsWith("Bearer ")) {
             return false;
