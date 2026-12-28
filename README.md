@@ -38,7 +38,7 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 
 ## Integration work still required
 
-- OpenMRS 2.9+ CDCEvent / transactional event adapter, legacy Atomfeed adapter, and resource-specific apply adapters.
+- OpenMRS 2.9+ typed service-event adapter, optional CDC completeness adapter, legacy Atomfeed adapter, and resource-specific apply adapters.
 - Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - Token rotation workflow, mTLS/OAuth options, rate limits and independent security review.
@@ -68,7 +68,8 @@ Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incomin
 - `GET /api/v1/site` — local site identity.
 - `GET /api/v1/peers` — list registered peers (tokens are never returned).
 - `POST /api/v1/peers` — register/update a peer.
-- `POST /api/v1/events` — enqueue an event using the administrative API.\n- `POST /api/v1/adapters/openmrs/events` — submit a normalized OpenMRS event using the adapter token.
+- `POST /api/v1/events` — enqueue an event using the administrative API.
+- `POST /api/v1/adapters/openmrs/events` — submit a normalized OpenMRS event using the adapter token.
 - `POST /api/v1/peers/{siteId}/events` — receive an event from a peer (peer-specific shared-token authentication).
 - `GET /api/v1/inbox` — inspect received event metadata.
 - `GET /api/v1/conflicts` — inspect open conflicts.
