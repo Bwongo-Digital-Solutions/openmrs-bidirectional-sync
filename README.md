@@ -64,7 +64,7 @@ Each site can operate independently during network outages. Events are durably q
 - [x] Durable connector registry, independent connector credentials (PBKDF2 token hashes), connector health and source checkpoints; checkpoint updates share the event-acceptance transaction.
 - [x] First optional OpenMRS Atomfeed polling connector: reads feed entries, fetches REST `v=full` resources, normalizes UPSERT events and uses the connector registry's durable cursor.
 - [ ] OpenMRS Core 2.9 OMOD connector (optional) and CDC connector (optional).
-- [ ] REST/FHIR resource resolver and resource-specific inbound apply adapters.
+- [x] Initial optional OpenMRS REST destination adapter with resource allowlist, UUID-preserving UPSERT, safe DELETE/VOID calls, durable inbox retries and apply status.\n- [ ] Broader REST/FHIR resource resolver and resource-specific validation, provenance and resource-specific merge adapters.
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - [ ] Token rotation, mTLS/OAuth options, rate limits and independent security review.
