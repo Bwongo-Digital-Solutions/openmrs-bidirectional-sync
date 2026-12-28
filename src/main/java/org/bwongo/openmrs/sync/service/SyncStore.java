@@ -115,6 +115,24 @@ public class SyncStore {
                 dead ? "DEAD" : "RETRY", delaySeconds, error == null ? "Unknown destination apply error" : error.substring(0, Math.min(4000, error.length())), item.eventId());
     }
 
+    /**
+     * Re-queues only terminal DEAD inbox records. The event payload and identity are preserved;
+     * attempt_count is reset for the new operator-authorized replay cycle and replay history remains.
+     */
+    @Transactional
+    public boolean replayDeadInbox(String eventId) {
+        return db.update("UPDATE sync_inbox SET processing_status='RECEIVED',attempt_count=0," +
+                        "next_attempt_at=CURRENT_TIMESTAMP(6),processing_updated_at=CURRENT_TIMESTAMP(6)," +
+                        "last_error=NULL,replay_count=replay_count+1,last_replayed_at=CURRENT_TIMESTAMP(6) " +
+                        "WHERE event_id=? AND processing_status='DEAD'", eventId) == 1;
+    }
+
+    public Optional<String> inboxStatus(String eventId) {
+        List<String> statuses = db.query("SELECT processing_status FROM sync_inbox WHERE event_id=?",
+                (rs, rowNum) -> rs.getString(1), eventId);
+        return statuses.stream().findFirst();
+    }
+
     public List<Map<String,Object>> conflicts() {
         return db.queryForList("SELECT * FROM sync_conflict WHERE status='OPEN' ORDER BY created_at");
     }
