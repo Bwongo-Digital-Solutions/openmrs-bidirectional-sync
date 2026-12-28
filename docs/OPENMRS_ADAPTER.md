@@ -77,3 +77,10 @@ The current implementation uses one shared connector-ingestion token. It returns
 ## Current implementation status
 
 The standalone engine now exposes a connector-neutral ingestion route alongside the backward-compatible OpenMRS-specific route. Both persist normalized events into the same durable outbox and use the existing peer delivery pipeline. It does not yet provide a connector registry/SPI, connector-specific credentials/checkpoints, an OMOD implementation, a CDC consumer, a complete REST/FHIR connector, or clinical write-back. Receiving a peer event currently confirms durable inbox storage; it does not mean the resource has been applied to OpenMRS.
+
+
+## Standalone Atomfeed polling connector
+
+The standalone engine includes an optional source connector. It polls an Atomfeed URL, reads entry IDs/categories/REST links, fetches canonical resource JSON through OpenMRS REST, and submits stable event IDs to the engine's connector registry and outbox. Configuration is documented in the README.
+
+This engine-side integration does not require an OMOD. It currently emits UPSERT events only; inbound resource application and delete/void semantics are not implemented.
