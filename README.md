@@ -68,7 +68,8 @@ Each site can operate independently during network outages. Events are durably q
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - [ ] Token rotation, mTLS/OAuth options, rate limits and independent security review.
-- [ ] End-to-end tests against exact ClinicHIS/OpenMRS module versions.
+- [x] Audited dead-letter replay endpoint for inbox events (`POST /api/v1/inbox/{eventId}/replay`) with MySQL lifecycle coverage.
+- [ ] Two-agent MySQL end-to-end tests and end-to-end tests against exact ClinicHIS/OpenMRS module versions.
 - [ ] Admin UI, monitoring dashboards and operational runbooks.
 
 Do not deploy with sample credentials or expose the management API to the public internet.
@@ -115,5 +116,6 @@ Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incomin
 - `POST /api/v1/events` — enqueue an event using the administrative API.
 - `POST /api/v1/peers/{siteId}/events` — receive an event from a peer.
 - `GET /api/v1/inbox`, `GET /api/v1/conflicts`, `GET /api/v1/metrics/summary` — inspect synchronization state.
+- `POST /api/v1/inbox/{eventId}/replay` — re-queue one `DEAD` inbox event after correcting the underlying issue. This endpoint requires the admin bearer token; it returns `202` when queued, `404` when the event does not exist and `409` when the event is not dead-lettered. Replay resets the retry counter for a new attempt cycle while retaining replay count and last replay timestamp.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/OPENMRS_ADAPTER.md](docs/OPENMRS_ADAPTER.md).
