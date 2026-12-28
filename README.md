@@ -61,7 +61,7 @@ Each site can operate independently during network outages. Events are durably q
 ## Integration work still required
 
 - [x] Initial connector-neutral event ingestion route: `POST /api/v1/connectors/{connectorId}/events`.
-- [ ] Durable connector registry, connector-specific credentials and connector health/checkpoint management.
+- [x] Durable connector registry, independent connector credentials (PBKDF2 token hashes), connector health and source checkpoints; checkpoint updates share the event-acceptance transaction.
 - [ ] OpenMRS Core 2.9 OMOD connector (optional), CDC connector (optional) and legacy Atomfeed connector (optional).
 - [ ] REST/FHIR resource resolver and resource-specific inbound apply adapters.
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
@@ -88,10 +88,13 @@ Health: `GET http://localhost:8090/actuator/health`
 
 ## API overview
 
-Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. Source connectors use `SYNC_CONNECTOR_TOKEN` with the connector-neutral event endpoint:
+Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incoming peer deliveries use the registered peer's shared Bearer token. Source connectors use individually generated credentials from the connector registry with the connector-neutral event endpoint. Register connectors through the admin API; the generated token is returned once and only its salted PBKDF2 hash is stored:
 
-- `POST /api/v1/connectors/{connectorId}/events` — submit a normalized event from any registered-in-configuration connector ID (for example, `openmrs-omod`, `debezium-mysql`, `atomfeed` or `rest-fhir`). The current endpoint authenticates using one shared connector token; connector-specific credential registration is future work.
-- `POST /api/v1/adapters/openmrs/events` — legacy OpenMRS-specific route, retained for backward compatibility; accepts `SYNC_CONNECTOR_TOKEN` or the legacy `SYNC_ADAPTER_TOKEN`.
+- `GET /api/v1/connectors` — list registered connectors and health/checkpoint metadata (never includes credentials).
+- `POST /api/v1/connectors` — register a connector (`connectorId`, `connectorType`, `displayName`); returns a high-entropy bearer token once.
+- `PATCH /api/v1/connectors/{connectorId}` — enable or disable a connector.
+- `POST /api/v1/connectors/{connectorId}/events` — submit a normalized event using that connector's own bearer token. Optional `X-Source-Cursor` is committed atomically with newly accepted events; duplicates do not advance it.
+- `POST /api/v1/adapters/openmrs/events` — legacy OpenMRS-specific route, retained for backward compatibility; continues to accept the configured legacy adapter credential (`SYNC_CONNECTOR_TOKEN`, falling back to `SYNC_ADAPTER_TOKEN`) without requiring a registry record.
 - `GET /api/v1/site` — local site identity.
 - `GET /api/v1/peers` and `POST /api/v1/peers` — peer management.
 - `POST /api/v1/events` — enqueue an event using the administrative API.
