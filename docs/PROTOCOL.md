@@ -2,40 +2,40 @@
 
 An immutable event is identified by `eventId` (UUID). Required fields: `originSiteId`, `resourceType`, `resourceUuid`, `operation` (`UPSERT`, `DELETE`, `VOID`). `baseVersion` is a source-supplied revision when available. `payload` is a canonical API resource representation, never a database row. `visitedSites` records the forwarding path.
 
-## Connector-neutral source ingestion
+## Connector registry and source ingestion
 
-Any source connector submits the common event envelope to:
+Management operations require the admin bearer token:
 
-`POST /api/v1/connectors/{connectorId}/events`
+- `POST /api/v1/connectors` registers a connector with `connectorId`, `connectorType` (`OPENMRS_OMOD`, `MYSQL_CDC`, `ATOMFEED`, `REST_FHIR`, or `CUSTOM`) and `displayName`.
+- The response includes a randomly generated bearer token exactly once. The database stores a per-token random salt and PBKDF2-HMAC-SHA256 hash; raw credentials are never returned by list or status APIs. Store the token in the connector's secret manager.
+- `GET /api/v1/connectors` lists connector status, last-seen/last-accepted timestamps, source cursor and accepted-event count, but no token material.
+- `PATCH /api/v1/connectors/{connectorId}` enables or disables a connector. Disabled and unknown connectors cannot ingest.
+- Connector IDs match `[a-z0-9][a-z0-9._-]{0,63}`.
 
-For example, `connectorId` can be `openmrs-omod`, `debezium-mysql`, `atomfeed` or `rest-fhir`. The identifier is a lowercase slug matching `[a-z0-9][a-z0-9._-]{0,63}`.
+Each connector submits the common event envelope to `POST /api/v1/connectors/{connectorId}/events` with its own `Authorization: Bearer <connector-token>`. The event's `originSiteId` must equal the local `SYNC_SITE_ID`. Optionally provide `X-Source-Cursor` (maximum 4096 characters) to record the source offset represented by the event.
 
-Authentication: `Authorization: Bearer $SYNC_CONNECTOR_TOKEN`. The connector token is separate from the administrative and peer credentials. During migration, if `SYNC_CONNECTOR_TOKEN` is unset, the service accepts the legacy `SYNC_ADAPTER_TOKEN` on both the generic and legacy OpenMRS ingestion routes. Configure a unique high-entropy connector token per facility and use HTTPS.
+Event insertion, last-accepted health update, and checkpoint advancement execute in one database transaction. A duplicate event ID does not advance the cursor. If persistence fails, the transaction rolls back and the connector must retry the event with the same event ID and cursor. Therefore, a connector must only submit a cursor that represents data included in that event/accepted batch; this API currently accepts one event per request.
 
-The event's `originSiteId` must equal the receiving engine's configured `SYNC_SITE_ID`. A new event is durably enqueued and returns HTTP 202; a duplicate `eventId` returns HTTP 200 with `accepted: false`. The response echoes `connectorId` for request-level diagnostics. At this stage the connector ID is not yet persisted in a registry or on the outbox row; durable connector identity, per-connector credentials, health and checkpoints are follow-on work.
+The legacy `POST /api/v1/adapters/openmrs/events` route remains available with its prior configured token behavior and does not require a registry record, preserving existing OMOD deployments during migration. The generic route does not use the legacy shared token.
 
-Example:
+Example registration:
+
+```http
+POST /api/v1/connectors
+Authorization: Bearer <SYNC_ADMIN_TOKEN>
+Content-Type: application/json
+
+{"connectorId":"debezium-mysql","connectorType":"MYSQL_CDC","displayName":"OpenMRS MySQL CDC"}
+```
+
+Example ingestion:
 
 ```http
 POST /api/v1/connectors/debezium-mysql/events
-Authorization: Bearer <SYNC_CONNECTOR_TOKEN>
+Authorization: Bearer <one-time-issued-connector-token>
+X-Source-Cursor: mysql-bin.000042:9182
 Content-Type: application/json
 ```
-
-```json
-{
-  "eventId": "b8eaa1c8-5b48-4c7d-8d8a-5b1849d8d34a",
-  "originSiteId": "clinic-a",
-  "resourceType": "Patient",
-  "resourceUuid": "f7b3c5d1-9f3a-4e1a-8d0a-6c1e7f8a9b10",
-  "operation": "UPSERT",
-  "baseVersion": "optional-source-revision",
-  "payload": { "resource": "canonical API representation" },
-  "visitedSites": []
-}
-```
-
-The legacy `POST /api/v1/adapters/openmrs/events` endpoint remains available and accepts the connector token, falling back to `SYNC_ADAPTER_TOKEN` when the new token is not configured.
 
 ## Outbound delivery
 
