@@ -18,10 +18,12 @@ public class AdminTokenFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path.startsWith("/actuator/health")
-                || ("POST".equalsIgnoreCase(request.getMethod())
-                && (path.matches(".*/api/v1/peers/[^/]+/events")
-                || path.equals("/api/v1/adapters/openmrs/events")));
+        boolean peerDelivery = "POST".equalsIgnoreCase(request.getMethod())
+                && path.matches(".*/api/v1/peers/[^/]+/events");
+        boolean connectorIngestion = "POST".equalsIgnoreCase(request.getMethod())
+                && (path.matches(".*/api/v1/connectors/[^/]+/events")
+                || path.equals("/api/v1/adapters/openmrs/events"));
+        return path.startsWith("/actuator/health") || peerDelivery || connectorIngestion;
     }
 
     @Override
