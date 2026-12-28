@@ -88,6 +88,10 @@ The connector polls at `OPENMRS_ATOMFEED_POLL_INTERVAL_MS`, stores each accepted
 
 Current scope is deliberately conservative: only entries with a stable ID and REST resource link are processed, as `UPSERT`. An unresolved entry stops the poll without advancing beyond it. Delete/void semantics, per-resource allowlists, full-history bootstrap and source-specific reconciliation remain future work. Test against a non-production OpenMRS instance before enabling at a live facility.
 
+## Two-site staging deployment
+
+A step-by-step guide for deploying a local/on-premises agent and a cloud agent, configuring VPN/TLS connectivity and peer credentials, and testing synthetic event delivery is available in [Two-site deployment and synchronization smoke test](docs/TWO_SITE_DEPLOYMENT.md). This is a staging guide only; it does not certify production readiness or safe live clinical synchronization.
+
 ## Run
 
 Requires Docker and Docker Compose.
