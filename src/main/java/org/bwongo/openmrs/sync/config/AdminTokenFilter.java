@@ -23,7 +23,10 @@ public class AdminTokenFilter extends OncePerRequestFilter {
         boolean connectorIngestion = "POST".equalsIgnoreCase(request.getMethod())
                 && (path.matches(".*/api/v1/connectors/[^/]+/events")
                 || path.equals("/api/v1/adapters/openmrs/events"));
-        boolean publicDashboardAsset = "GET".equalsIgnoreCase(request.getMethod())\n                && (path.equals("/") || path.equals("/index.html") || path.equals("/favicon.ico")\n                || path.startsWith("/static/"));\n        return publicDashboardAsset || path.startsWith("/actuator/health") || peerDelivery || connectorIngestion;
+        boolean publicDashboardAsset = "GET".equalsIgnoreCase(request.getMethod())
+                && (path.equals("/") || path.equals("/index.html") || path.equals("/favicon.ico")
+                || path.startsWith("/static/"));
+        return publicDashboardAsset || path.startsWith("/actuator/health") || peerDelivery || connectorIngestion;
     }
 
     @Override
