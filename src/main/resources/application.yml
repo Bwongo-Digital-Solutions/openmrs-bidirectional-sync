@@ -1,0 +1,24 @@
+server:
+  port: ${SERVER_PORT:8090}
+spring:
+  application:
+    name: openmrs-bidirectional-sync
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sync}
+    username: ${SPRING_DATASOURCE_USERNAME:sync}
+    password: ${SPRING_DATASOURCE_PASSWORD:sync}
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+sync:
+  site-id: ${SYNC_SITE_ID:site-a}
+  admin-token: ${SYNC_ADMIN_TOKEN:local-development-only}
+  delivery-interval-ms: ${SYNC_DELIVERY_INTERVAL_MS:5000}
+  max-attempts: ${SYNC_MAX_ATTEMPTS:12}
