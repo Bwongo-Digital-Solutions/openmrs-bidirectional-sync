@@ -19,7 +19,8 @@ OpenMRS A <-> OpenMRS adapter A <-> Sync agent A <----HTTPS----> Sync agent B <-
 ## Foundation in this repository
 
 - Java 17 / Spring Boot service.
-- MySQL 8.4 persistence and Flyway schema for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
+- MySQL 8.4 persistence, Spring Data JPA/Hibernate for entity persistence, and Flyway for versioned schema migrations. Hibernate runs with `ddl-auto: validate`; it does not mutate production schemas.
+- JDBC remains in use for transactional queue operations and optimized SQL queries. for peers, durable outbox/inbox, deliveries, checkpoints and conflicts.
 - Authenticated API for peer registration and event submission/receipt.
 - Event UUID idempotency and basic origin/visited-site loop protection.
 - Durable delivery queue schema (outbound peer transport/retry worker is not implemented yet).
@@ -47,7 +48,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The Compose stack starts a dedicated MySQL 8.4 database and the sync agent. It does not reuse the OpenMRS database.
+The Compose stack starts a dedicated MySQL 8.4 database and the sync agent. Hibernate validates mapped entities against the Flyway-managed schema at startup. The service does not reuse the OpenMRS database.
 
 Health: `GET http://localhost:8090/actuator/health`
 
