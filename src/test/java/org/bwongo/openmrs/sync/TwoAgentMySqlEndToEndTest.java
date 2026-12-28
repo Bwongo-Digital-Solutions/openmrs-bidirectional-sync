@@ -10,9 +10,6 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.util.List;
@@ -22,18 +19,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
 class TwoAgentMySqlEndToEndTest {
     private static final String PEER_TOKEN = UUID.randomUUID() + UUID.randomUUID().toString();
     private static final String ADMIN_A = UUID.randomUUID().toString();
     private static final String ADMIN_B = UUID.randomUUID().toString();
-
-    @Container static final MySQLContainer<?> DB_A = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("sync_a").withUsername("sync").withPassword("sync-password-a");
-    @Container static final MySQLContainer<?> DB_B = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("sync_b").withUsername("sync").withPassword("sync-password-b");
 
     private ConfigurableApplicationContext siteA;
     private ConfigurableApplicationContext siteB;
@@ -43,8 +35,16 @@ class TwoAgentMySqlEndToEndTest {
     private String urlB;
 
     @BeforeAll void startAgents() {
-        siteA = startAgent("site-a", ADMIN_A, DB_A);
-        siteB = startAgent("site-b", ADMIN_B, DB_B);
+        String jdbcA = System.getenv("MYSQL_TEST_URL");
+        String jdbcB = System.getenv("MYSQL_E2E_URL_B");
+        assumeTrue(jdbcA != null && jdbcB != null,
+                "Two MySQL service URLs are required; see the CI workflow for the E2E database setup");
+        siteA = startAgent("site-a", ADMIN_A, jdbcA,
+                System.getenv().getOrDefault("MYSQL_TEST_USERNAME", "sync"),
+                System.getenv().getOrDefault("MYSQL_TEST_PASSWORD", "sync-test-password"));
+        siteB = startAgent("site-b", ADMIN_B, jdbcB,
+                System.getenv().getOrDefault("MYSQL_E2E_USERNAME_B", "sync"),
+                System.getenv().getOrDefault("MYSQL_E2E_PASSWORD_B", "sync-e2e-password"));
         urlA = baseUrl(siteA);
         urlB = baseUrl(siteB);
         clientA = RestClient.builder().baseUrl(urlA).build();
@@ -86,7 +86,9 @@ class TwoAgentMySqlEndToEndTest {
 
         // Restart the destination process against the same independent MySQL database.
         siteB.close();
-        siteB = startAgent("site-b", ADMIN_B, DB_B);
+        siteB = startAgent("site-b", ADMIN_B, jdbcB,
+                System.getenv().getOrDefault("MYSQL_E2E_USERNAME_B", "sync"),
+                System.getenv().getOrDefault("MYSQL_E2E_PASSWORD_B", "sync-e2e-password"));
         urlB = baseUrl(siteB);
         clientB = RestClient.builder().baseUrl(urlB).build();
         registerPeer(clientA, ADMIN_A, "site-b", urlB);
@@ -98,12 +100,13 @@ class TwoAgentMySqlEndToEndTest {
         assertEquals(1, inboxCount(siteB, ADMIN_B, duringOutage));
     }
 
-    private static ConfigurableApplicationContext startAgent(String site, String admin, MySQLContainer<?> db) {
+    private static ConfigurableApplicationContext startAgent(String site, String admin,
+                                                               String jdbcUrl, String username, String password) {
         return new SpringApplicationBuilder(SyncApplication.class).web(WebApplicationType.SERVLET)
                 .run("--server.port=0",
-                        "--spring.datasource.url=" + db.getJdbcUrl(),
-                        "--spring.datasource.username=" + db.getUsername(),
-                        "--spring.datasource.password=" + db.getPassword(),
+                        "--spring.datasource.url=" + jdbcUrl,
+                        "--spring.datasource.username=" + username,
+                        "--spring.datasource.password=" + password,
                         "--spring.jpa.hibernate.ddl-auto=validate",
                         "--spring.flyway.enabled=true",
                         "--sync.site-id=" + site, "--sync.admin-token=" + admin,
