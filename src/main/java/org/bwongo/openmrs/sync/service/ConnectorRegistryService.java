@@ -57,16 +57,17 @@ public class ConnectorRegistryService {
     public boolean accept(String id, SyncEvent event, String cursor, SyncStore store) {
         int seen = db.update("UPDATE sync_connector SET last_seen_at=CURRENT_TIMESTAMP(6) WHERE connector_id=? AND enabled=TRUE", id);
         if (seen == 0) throw new IllegalStateException("Connector is not registered and enabled");
+        // A duplicate event is already durable in the outbox. Treat it as an
+        // idempotent ingestion success for checkpoint purposes; otherwise a
+        // replay after a crash can remain stuck forever on the same entry.
         boolean accepted = store.enqueue(event);
-        if (accepted) {
-            db.update("UPDATE sync_connector SET last_accepted_at=CURRENT_TIMESTAMP(6) WHERE connector_id=?", id);
-            if (cursor != null) {
-                db.update("UPDATE sync_connector_checkpoint SET source_cursor=?,last_event_id=?,accepted_events=accepted_events+1 WHERE connector_id=?",
-                        cursor, event.eventId().toString(), id);
-            } else {
-                db.update("UPDATE sync_connector_checkpoint SET last_event_id=?,accepted_events=accepted_events+1 WHERE connector_id=?",
-                        event.eventId().toString(), id);
-            }
+        db.update("UPDATE sync_connector SET last_accepted_at=CURRENT_TIMESTAMP(6) WHERE connector_id=?", id);
+        if (cursor != null) {
+            db.update("UPDATE sync_connector_checkpoint SET source_cursor=?,last_event_id=?,accepted_events=accepted_events+1 WHERE connector_id=?",
+                    cursor, event.eventId().toString(), id);
+        } else {
+            db.update("UPDATE sync_connector_checkpoint SET last_event_id=?,accepted_events=accepted_events+1 WHERE connector_id=?",
+                    event.eventId().toString(), id);
         }
         return accepted;
     }
