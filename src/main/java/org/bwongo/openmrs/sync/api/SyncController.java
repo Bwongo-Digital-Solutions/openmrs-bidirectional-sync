@@ -69,6 +69,7 @@ public class SyncController {
             @NotNull Instant from,
             @NotNull Instant until,
             @Min(1) @Max(5000) int limit,
+            @Min(0) @Max(1000000) int offset,
             @NotBlank @Size(max=500) String reason) {}
 
     @PostMapping("/peers/{peerSiteId}/catch-up")
@@ -82,12 +83,13 @@ public class SyncController {
         }
         try {
             int created = store.scheduleHistoricalCatchUp(peerSiteId, request.from(),
-                    request.until(), request.limit(), request.reason());
+                    request.until(), request.limit(), request.offset(), request.reason());
             return ResponseEntity.accepted().body(Map.of(
                     "peerSiteId", peerSiteId,
                     "from", request.from().toString(),
                     "until", request.until().toString(),
                     "requestedLimit", request.limit(),
+                    "requestedOffset", request.offset(),
                     "deliveriesCreated", created,
                     "mode", "EXPLICIT_HISTORICAL_CATCH_UP"));
         } catch (NoSuchElementException missingPeer) {
