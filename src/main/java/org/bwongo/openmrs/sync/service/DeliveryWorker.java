@@ -34,6 +34,7 @@ public class DeliveryWorker {
     @Scheduled(fixedDelayString = "${sync.delivery-interval-ms:5000}")
     public void deliverPendingEvents() {
         List<DeliveryQueue.DeliveryTask> tasks = queue.claimBatch(50);
+        if (!tasks.isEmpty()) log.info("Claimed {} outbound delivery task(s)", tasks.size());
         for (DeliveryQueue.DeliveryTask task : tasks) {
             try {
                 Map<String, Object> payload = json.readValue(task.payload(),
