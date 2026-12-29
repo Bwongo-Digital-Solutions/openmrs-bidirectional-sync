@@ -44,7 +44,7 @@ class MySqlPersistenceIntegrationTest {
                 "integration-peer",
                 "https://peer.example.org",
                 "integration-test-shared-token-that-is-long-enough",
-                true
+                false
         );
         peers.saveAndFlush(peer);
         SyncPeerEntity stored = peers.findById("integration-peer").orElseThrow();
@@ -116,7 +116,7 @@ class MySqlPersistenceIntegrationTest {
                 Integer.class, id.toString(), catchUpPeer)).isZero();
 
         store.addPeer(catchUpPeer, "http://10.200.0.9:8090",
-                "catch-up-shared-token-that-is-long-enough-123", true);
+                "catch-up-shared-token-that-is-long-enough-123", false);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=? AND peer_site_id=?",
                 Integer.class, id.toString(), catchUpPeer)).isZero();
 
@@ -143,8 +143,8 @@ class MySqlPersistenceIntegrationTest {
         UUID id = UUID.randomUUID();
         String peerA = "aggregate-a-" + id;
         String peerB = "aggregate-b-" + id;
-        store.addPeer(peerA, "http://10.200.0.10:8090", "aggregate-peer-token-a-1234567890", true);
-        store.addPeer(peerB, "http://10.200.0.11:8090", "aggregate-peer-token-b-1234567890", true);
+        store.addPeer(peerA, "http://10.200.0.10:8090", "aggregate-peer-token-a-1234567890", false);
+        store.addPeer(peerB, "http://10.200.0.11:8090", "aggregate-peer-token-b-1234567890", false);
         SyncEvent event = new SyncEvent(id, properties.getSiteId(), "Patient",
                 "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
 
