@@ -23,14 +23,14 @@ import java.time.OffsetDateTime;
 import java.util.*;
 
 /**
- * Incremental FHIR R4 source connector. The initial clinical rollout is
- * deliberately Patient-only. Patient events are extracted and queued; this
- * connector never applies clinical data.
+ * Incremental FHIR R4 source connector. Patient, Encounter and Observation
+ * each have an independent durable watermark. This connector extracts and
+ * queues events only; it never applies clinical data.
  */
 @Component
 public class OpenMrsFhirConnector implements SourceConnector {
     private static final Logger log = LoggerFactory.getLogger(OpenMrsFhirConnector.class);
-    private static final List<String> RESOURCE_TYPES = List.of("Patient");
+    private static final List<String> RESOURCE_TYPES = List.of("Patient", "Encounter", "Observation");
     private static final int MAX_PAGES_PER_RESOURCE = 500;
     private final SyncProperties properties;
     private final ConnectorRegistryService registry;
@@ -85,7 +85,7 @@ public class OpenMrsFhirConnector implements SourceConnector {
 
     void pollResource(String resourceType, URI base) throws Exception {
         if (!RESOURCE_TYPES.contains(resourceType)) {
-            throw new IllegalArgumentException("FHIR resource type is not enabled for the patient-first rollout: " + resourceType);
+            throw new IllegalArgumentException("Unsupported OpenMRS FHIR resource type: " + resourceType);
         }
         Instant cycleStarted = Instant.now();
         Instant previous = checkpoints.get(connectorId(), resourceType);
