@@ -7,6 +7,8 @@ import org.bwongo.openmrs.sync.model.SyncEvent;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.UUID;
 
 @Component
 public class DeliveryWorker {
+    private static final Logger log = LoggerFactory.getLogger(DeliveryWorker.class);
     private final DeliveryQueue queue;
     private final RestClient http;
     private final ObjectMapper json;
@@ -31,6 +34,7 @@ public class DeliveryWorker {
     @Scheduled(fixedDelayString = "${sync.delivery-interval-ms:5000}")
     public void deliverPendingEvents() {
         List<DeliveryQueue.DeliveryTask> tasks = queue.claimBatch(50);
+        if (!tasks.isEmpty()) log.info("Claimed {} outbound delivery task(s)", tasks.size());
         for (DeliveryQueue.DeliveryTask task : tasks) {
             try {
                 Map<String, Object> payload = json.readValue(task.payload(),
@@ -49,7 +53,9 @@ public class DeliveryWorker {
                         .retrieve()
                         .toBodilessEntity();
                 queue.delivered(task);
+                log.info("Delivered sync event {} to peer {}", task.eventId(), task.peerSiteId());
             } catch (Exception ex) {
+                log.warn("Delivery of sync event {} to peer {} failed: {}", task.eventId(), task.peerSiteId(), ex.toString());
                 queue.failed(task, ex.getClass().getSimpleName() + ": " + ex.getMessage(),
                         properties.getMaxAttempts());
             }

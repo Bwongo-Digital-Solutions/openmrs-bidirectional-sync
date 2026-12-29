@@ -9,6 +9,9 @@ import org.bwongo.openmrs.sync.service.DeliveryQueue;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
+import java.net.URI;
+import java.time.Instant;
+import jakarta.validation.constraints.*;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -36,15 +39,64 @@ public class SyncController {
         return store.peers();
     }
 
-    public record PeerRequest(String siteId, String baseUrl, String sharedToken, Boolean enabled) {}
+    public record PeerRequest(
+            @NotBlank @Pattern(regexp="[a-z0-9][a-z0-9._-]{0,127}") String siteId,
+            @NotBlank @Size(max=2048) String baseUrl,
+            @NotBlank @Size(min=32, max=512) String sharedToken,
+            Boolean enabled) {}
 
     @PostMapping("/peers")
-    public ResponseEntity<Void> peer(@RequestBody PeerRequest peer) {
-        if (peer.siteId() == null || peer.baseUrl() == null || peer.sharedToken() == null
-                || peer.sharedToken().length() < 32) return ResponseEntity.badRequest().build();
+    public ResponseEntity<?> peer(@Valid @RequestBody PeerRequest peer) {
+        if (props.getSiteId().equals(peer.siteId())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "A site cannot register itself as a peer"));
+        }
+        try {
+            URI uri = URI.create(peer.baseUrl());
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getQuery() != null || uri.getFragment() != null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Peer URL must be an absolute HTTP(S) URL without credentials, query, or fragment"));
+            }
+        } catch (IllegalArgumentException invalidUrl) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid peer URL"));
+        }
         store.addPeer(peer.siteId(), peer.baseUrl(), peer.sharedToken(),
                 peer.enabled() == null || peer.enabled());
         return ResponseEntity.noContent().build();
+    }
+
+    public record HistoricalCatchUpRequest(
+            @NotNull Instant from,
+            @NotNull Instant until,
+            @Min(1) @Max(5000) int limit,
+            @Min(0) @Max(1000000) int offset,
+            @NotBlank @Size(max=500) String reason) {}
+
+    @PostMapping("/peers/{peerSiteId}/catch-up")
+    public ResponseEntity<?> historicalCatchUp(@PathVariable String peerSiteId,
+            @Valid @RequestBody HistoricalCatchUpRequest request) {
+        if (peerSiteId.equals(props.getSiteId())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Cannot schedule catch-up to this site"));
+        }
+        if (!request.from().isBefore(request.until())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "from must be earlier than until"));
+        }
+        try {
+            int created = store.scheduleHistoricalCatchUp(peerSiteId, request.from(),
+                    request.until(), request.limit(), request.offset(), request.reason());
+            return ResponseEntity.accepted().body(Map.of(
+                    "peerSiteId", peerSiteId,
+                    "from", request.from().toString(),
+                    "until", request.until().toString(),
+                    "requestedLimit", request.limit(),
+                    "requestedOffset", request.offset(),
+                    "deliveriesCreated", created,
+                    "mode", "EXPLICIT_HISTORICAL_CATCH_UP"));
+        } catch (NoSuchElementException missingPeer) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalArgumentException invalidRequest) {
+            return ResponseEntity.badRequest().body(Map.of("error", invalidRequest.getMessage()));
+        }
     }
 
     @PostMapping("/events")

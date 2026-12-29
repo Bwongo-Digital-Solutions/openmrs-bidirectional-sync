@@ -11,11 +11,16 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.time.Instant;
+import java.sql.Timestamp;
 
 @Service
 public class SyncStore {
+    private static final Logger log = LoggerFactory.getLogger(SyncStore.class);
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final SyncProperties props;
@@ -33,7 +38,69 @@ public class SyncStore {
     public void addPeer(String id, String url, String token, boolean enabled) {
         SyncPeerEntity peer = peerRepository.findById(id).orElseGet(() -> new SyncPeerEntity(id, url, token, enabled));
         peer.update(url, token, enabled);
-        peerRepository.save(peer);
+        peerRepository.saveAndFlush(peer);
+        log.info("Registered peer {} (enabled={})", id, enabled);
+    }
+
+    /**
+     * Explicitly schedules a bounded historical delivery batch for one configured peer.
+     * Registering a peer never calls this method: new peers receive future events only.
+     * Repeated requests are safe because (event_id, peer_site_id) is the delivery key.
+     */
+    @Transactional
+    public int scheduleHistoricalCatchUp(String peerSiteId, Instant from, Instant until,
+                                         int limit, int offset, String reason) {
+        if (peerSiteId == null || peerSiteId.isBlank() || peerSiteId.equals(props.getSiteId())) {
+            throw new IllegalArgumentException("A distinct configured peer site is required");
+        }
+        if (from == null || until == null || !from.isBefore(until)) {
+            throw new IllegalArgumentException("Catch-up start must be before end");
+        }
+        if (limit < 1 || limit > 5000 || offset < 0 || offset > 1000000) {
+            throw new IllegalArgumentException("Catch-up limit must be 1..5000 and offset 0..1000000");
+        }
+        String safeReason = reason == null ? "" : reason.trim();
+        if (safeReason.isBlank() || safeReason.length() > 500) {
+            throw new IllegalArgumentException("An operator reason of 1 to 500 characters is required");
+        }
+        if (!peerRepository.existsById(peerSiteId)) {
+            throw new NoSuchElementException("Peer is not registered: " + peerSiteId);
+        }
+
+        Timestamp start = Timestamp.from(from);
+        Timestamp end = Timestamp.from(until);
+        int created = db.update("""
+                INSERT IGNORE INTO sync_delivery(event_id, peer_site_id)
+                SELECT o.event_id, ?
+                FROM sync_outbox o
+                WHERE o.origin_site_id=?
+                  AND o.created_at >= ? AND o.created_at < ?
+                ORDER BY o.created_at, o.event_id
+                LIMIT ? OFFSET ?
+                """, peerSiteId, props.getSiteId(), start, end, limit, offset);
+
+        db.update("""
+                INSERT INTO sync_historical_catchup_audit
+                    (peer_site_id, requested_from, requested_until, requested_limit, requested_offset,
+                     deliveries_created, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, peerSiteId, start, end, limit, offset, created, safeReason);
+
+        db.update("""
+                UPDATE sync_outbox o
+                SET status = CASE
+                    WHEN NOT EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id) THEN 'NO_DESTINATION'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id
+                                 AND d.status NOT IN ('DELIVERED','DEAD')) THEN 'PENDING'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id
+                                 AND d.status='DEAD') THEN 'DEAD'
+                    ELSE 'DELIVERED'
+                END
+                WHERE o.origin_site_id=? AND o.created_at >= ? AND o.created_at < ?
+                  AND EXISTS (SELECT 1 FROM sync_delivery d
+                              WHERE d.event_id=o.event_id AND d.peer_site_id=?)
+                """, props.getSiteId(), start, end, peerSiteId);
+        return created;
     }
 
     public List<Map<String,Object>> peers() {
@@ -51,9 +118,10 @@ public class SyncStore {
                     e.eventId().toString(), e.originSiteId(), e.resourceType(), e.resourceUuid(), e.operation(),
                     e.baseVersion(), enc(e.payload()), enc(e.visitedSites()));
         } catch (DuplicateKeyException duplicate) { return false; }
-        int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE enabled=TRUE AND site_id<>?",
+        int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE site_id<>?",
                 e.eventId().toString(), props.getSiteId());
-        if (deliveries == 0) db.update("UPDATE sync_outbox SET status='DELIVERED' WHERE event_id=?", e.eventId().toString());
+        if (deliveries == 0) db.update("UPDATE sync_outbox SET status='NO_DESTINATION' WHERE event_id=?", e.eventId().toString());
+        log.info("Enqueued event {} with {} outbound peer delivery row(s)", e.eventId(), deliveries);
         return true;
     }
 
@@ -144,6 +212,9 @@ public class SyncStore {
 
     public Map<String,Object> counts() {
         return db.queryForMap("SELECT (SELECT COUNT(*) FROM sync_outbox WHERE status='PENDING') AS pending_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='NO_DESTINATION') AS no_destination_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='DEAD') AS dead_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='DELIVERED') AS delivered_outbox," +
                 "(SELECT COUNT(*) FROM sync_inbox) AS inbox_count," +
                 "(SELECT COUNT(*) FROM sync_inbox WHERE processing_status IN ('RECEIVED','RETRY','APPLYING')) AS pending_inbox," +
                 "(SELECT COUNT(*) FROM sync_inbox WHERE processing_status='DEAD') AS dead_inbox," +

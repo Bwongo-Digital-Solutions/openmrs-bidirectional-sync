@@ -10,6 +10,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.web.client.RestClient;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
 import java.util.List;
@@ -64,7 +65,7 @@ class TwoAgentMySqlEndToEndTest {
         Map<String,Object> eventA = event(fromA, "site-a", "synthetic-a");
         postEvent(clientA, ADMIN_A, eventA);
         await(() -> inboxCount(siteB, ADMIN_B, fromA) == 1, Duration.ofSeconds(25),
-                "Site B did not receive Site A event");
+                "Site B did not receive Site A event; Site A outbound state: " + outboundState(siteA, fromA));
 
         JsonNode duplicate = clientB.post().uri("/api/v1/peers/site-a/events")
                 .headers(h -> h.setBearerAuth(PEER_TOKEN)).body(eventA)
@@ -134,6 +135,19 @@ class TwoAgentMySqlEndToEndTest {
     private static void postEvent(RestClient client, String admin, Map<String,Object> event) {
         client.post().uri("/api/v1/events").headers(h -> h.setBearerAuth(admin))
                 .body(event).retrieve().toBodilessEntity();
+    }
+
+    private static String outboundState(ConfigurableApplicationContext context, UUID eventId) {
+        JdbcTemplate db = context.getBean(JdbcTemplate.class);
+        List<Map<String,Object>> rows = db.queryForList("""
+                SELECT o.status AS outbox_status, d.status AS delivery_status,
+                       d.attempts, d.last_error, p.enabled, p.base_url
+                FROM sync_outbox o
+                LEFT JOIN sync_delivery d ON d.event_id=o.event_id
+                LEFT JOIN sync_peer p ON p.site_id=d.peer_site_id
+                WHERE o.event_id=?
+                """, eventId.toString());
+        return rows.toString();
     }
 
     private static int inboxCount(ConfigurableApplicationContext context, String admin, UUID eventId) {
