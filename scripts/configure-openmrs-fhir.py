@@ -71,7 +71,7 @@ def curl_config_quote(value):
 
 def docker_request(container, config_path, url, method="GET", payload=None, accept="application/json"):
     command = [
-        "docker", "run", "--rm", "--network", f"container:{container}",
+        "docker", "run", "--rm", "--user", "0:0", "--network", f"container:{container}",
         "-v", f"{config_path}:/run/openmrs-curl.conf:ro",
         "curlimages/curl:8.12.1", "--config", "/run/openmrs-curl.conf",
         "--silent", "--show-error", "--connect-timeout", "10", "--max-time", "45",
@@ -106,7 +106,7 @@ def fhir_check(container, config_path, base_url, label):
     for resource in RESOURCES:
         url = f"{base_url.rstrip('/')}/{resource}?_count=1&_summary=count"
         command = [
-            "docker", "run", "--rm", "--network", f"container:{container}",
+            "docker", "run", "--rm", "--user", "0:0", "--network", f"container:{container}",
             "-v", f"{config_path}:/run/fhir-curl.conf:ro",
             "curlimages/curl:8.12.1", "--config", "/run/fhir-curl.conf",
             "--silent", "--show-error", "--output", "/dev/null",
