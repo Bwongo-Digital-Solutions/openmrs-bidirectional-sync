@@ -88,7 +88,7 @@ docker run --rm \
   curlimages/curl:8.12.1 \
   -sS --connect-timeout 10 --max-time 30 \
   -o /dev/null \
-  -w 'HTTP_STATUS=%{http_code} TOTAL_TIME=%{time_total}s\\n' \
+  -w 'HTTP_STATUS=%{http_code} TOTAL_TIME=%{time_total}s\n' \
   http://backend:8080/openmrs/ws/fhir2/R4/metadata
 ```
 
