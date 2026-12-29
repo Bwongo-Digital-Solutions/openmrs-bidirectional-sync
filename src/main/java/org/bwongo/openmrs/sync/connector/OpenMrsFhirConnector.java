@@ -25,7 +25,7 @@ import java.util.*;
 /**
  * Incremental FHIR R4 source connector. Each resource type has its own durable
  * watermark. A watermark advances only after every page for that resource type
- * has been fetched and every resource event has been durably enqueued.
+ * has been fetched and every matching resource event has been durably enqueued.
  *
  * This connector only extracts and queues events; it never applies clinical data.
  */
@@ -67,8 +67,8 @@ public class OpenMrsFhirConnector implements SourceConnector {
             log.error("OpenMRS FHIR connector enabled but base URL or connector token is missing");
             return;
         }
-        if (!registry.authenticate(connectorId(), token)) {
-            log.error("OpenMRS FHIR connector credentials are invalid or connector is disabled: {}", connectorId());
+        if (!registry.authenticate(connectorId(), token, "REST_FHIR")) {
+            log.error("OpenMRS FHIR connector credentials are invalid, connector is disabled, or connector type is not REST_FHIR: {}", connectorId());
             return;
         }
         try {
@@ -109,11 +109,42 @@ public class OpenMrsFhirConnector implements SourceConnector {
                 throw new IllegalStateException("FHIR search did not return a searchset Bundle for " + resourceType);
             }
             Object rawEntries = bundle.get("entry");
+            if (rawEntries != null && !(rawEntries instanceof List<?>)) {
+                throw new IllegalStateException("FHIR search Bundle entry must be an array for " + resourceType);
+            }
             if (rawEntries instanceof List<?> entries) {
-                for (Object rawEntry : entries) {
-                    if (!(rawEntry instanceof Map<?,?> entry)) continue;
+                for (int index = 0; index < entries.size(); index++) {
+                    Object rawEntry = entries.get(index);
+                    if (!(rawEntry instanceof Map<?,?> entry)) {
+                        throw new IllegalStateException("FHIR search Bundle contains a malformed entry at index " + index);
+                    }
+                    Object rawSearch = entry.get("search");
+                    String mode = null;
+                    if (rawSearch != null) {
+                        if (!(rawSearch instanceof Map<?,?> search)) {
+                            throw new IllegalStateException("FHIR Bundle entry search must be an object at index " + index);
+                        }
+                        Object rawMode = search.get("mode");
+                        if (rawMode != null) {
+                            mode = rawMode.toString();
+                            if (!Set.of("match", "include", "outcome").contains(mode)) {
+                                throw new IllegalStateException("FHIR Bundle entry has unsupported search mode '" + mode + "'");
+                            }
+                        }
+                    }
+                    // Included resources and OperationOutcome entries are not independent
+                    // results of this resource-type search and must not be enqueued.
+                    if (mode != null && !"match".equals(mode)) continue;
+
                     Object rawResource = entry.get("resource");
-                    if (!(rawResource instanceof Map<?,?> resource)) continue;
+                    if (!(rawResource instanceof Map<?,?> resource)) {
+                        throw new IllegalStateException("FHIR matching Bundle entry has no resource at index " + index);
+                    }
+                    Object actualType = resource.get("resourceType");
+                    if (!resourceType.equals(actualType)) {
+                        throw new IllegalStateException("FHIR " + resourceType + " search returned resourceType "
+                                + actualType + " at entry " + index);
+                    }
                     @SuppressWarnings("unchecked")
                     Map<String,Object> typedResource = (Map<String,Object>) resource;
                     enqueueResource(resourceType, typedResource);
@@ -155,7 +186,9 @@ public class OpenMrsFhirConnector implements SourceConnector {
         UUID eventId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
         SyncEvent event = new SyncEvent(eventId, properties.getSiteId(), resourceType, resourceId,
                 "UPSERT", version.isBlank() ? updated.toString() : version, resource, List.of());
-        store.enqueue(event); // Duplicate means the event is already durable; replay is safe.
+        // false means this deterministic event ID was already durably enqueued.
+        // Any database failure throws and prevents this resource checkpoint advancing.
+        store.enqueue(event);
     }
 
     private Map<String,Object> requestBundle(URI uri, URI base) {
