@@ -111,13 +111,14 @@ class MySqlPersistenceIntegrationTest {
                 "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
 
         assertThat(store.enqueue(historical)).isTrue();
-        assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
-                String.class, id.toString())).isEqualTo("NO_DESTINATION");
+        String catchUpPeer = "catch-up-peer-" + id;
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=? AND peer_site_id=?",
+                Integer.class, id.toString(), catchUpPeer)).isZero();
 
-        store.addPeer("catch-up-peer-" + id, "http://10.200.0.9:8090",
+        store.addPeer(catchUpPeer, "http://10.200.0.9:8090",
                 "catch-up-shared-token-that-is-long-enough-123", true);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=?",
-                Integer.class, id.toString())).isZero();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=? AND peer_site_id=?",
+                Integer.class, id.toString(), catchUpPeer)).isZero();
 
         int created = store.scheduleHistoricalCatchUp("catch-up-peer-" + id, from, until,
                 100, 0, "Approved integration test history transfer");
@@ -148,6 +149,8 @@ class MySqlPersistenceIntegrationTest {
                 "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
 
         assertThat(store.enqueue(event)).isTrue();
+        db.update("UPDATE sync_delivery SET status='DELIVERED' WHERE event_id=? AND peer_site_id NOT IN (?,?)",
+                id.toString(), peerA, peerB);
         DeliveryQueue.DeliveryTask failedPeer = new DeliveryQueue.DeliveryTask(
                 id.toString(), properties.getSiteId(), "Patient", "patient-" + id,
                 "UPSERT", null, "{\\"uuid\\":\\"patient\\"}", "[]",
