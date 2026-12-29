@@ -107,6 +107,13 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
     }
 
     private void submit(FeedEntry entry, String feedUrl) throws Exception {
+        // Reject destructive lifecycle events before fetching the REST resource. The connector
+        // currently supports UPSERT only; fetching a voided/deleted resource may fail or return
+        // a representation that must never be interpreted as a live UPSERT.
+        if (entry.action() != null && Set.of("VOIDED", "DELETED", "RETIRED", "PURGED").contains(entry.action())) {
+            throw new IllegalStateException("Atomfeed action " + entry.action()
+                    + " is not supported; checkpoint was not advanced");
+        }
         if (entry.resourceUrl() == null || entry.resourceUrl().isBlank())
             throw new IllegalStateException("Atomfeed entry has no REST resource link; checkpoint was not advanced");
         URI resourceUri = resolveSameOrigin(feedUrl, entry.resourceUrl());
@@ -115,10 +122,6 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
         String resourceUuid = lastPathSegment(resourceUri);
         String resourceType = entry.resourceType();
         if (resourceType == null || resourceType.isBlank()) resourceType = inferResourceType(resourceUri);
-        if (entry.action() != null && Set.of("VOIDED", "DELETED", "RETIRED", "PURGED").contains(entry.action())) {
-            throw new IllegalStateException("Atomfeed action " + entry.action()
-                    + " is not supported; checkpoint was not advanced");
-        }
         String operation = "UPSERT";
         UUID eventId = UUID.nameUUIDFromBytes(("openmrs-atomfeed:" + entry.id()).getBytes(StandardCharsets.UTF_8));
         SyncEvent event = new SyncEvent(eventId, properties.getSiteId(), resourceType, resourceUuid,
