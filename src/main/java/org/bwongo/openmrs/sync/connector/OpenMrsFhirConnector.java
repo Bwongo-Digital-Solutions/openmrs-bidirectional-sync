@@ -74,10 +74,15 @@ public class OpenMrsFhirConnector implements SourceConnector {
         try {
             URI base = fhirBase(baseUrl);
             for (String resourceType : RESOURCE_TYPES) {
-                pollResource(resourceType, base);
+                try {
+                    pollResource(resourceType, base);
+                } catch (Exception e) {
+                    // A failure in one resource type must not block the other independent streams.
+                    log.warn("OpenMRS FHIR {} poll failed for {}: {}", resourceType, connectorId(), e.toString());
+                }
             }
         } catch (Exception e) {
-            log.warn("OpenMRS FHIR poll failed for {}: {}", connectorId(), e.toString());
+            log.warn("OpenMRS FHIR poll could not start for {}: {}", connectorId(), e.toString());
         }
     }
 
@@ -181,7 +186,8 @@ public class OpenMrsFhirConnector implements SourceConnector {
         for (Object rawLink : links) {
             if (!(rawLink instanceof Map<?,?> link)) continue;
             if ("next".equals(link.get("relation")) && link.get("url") != null) {
-                URI next = base.resolve(link.get("url").toString());
+                String nextUrl = link.get("url").toString();
+                URI next = nextUrl.startsWith("?") ? URI.create(base.toString() + nextUrl) : base.resolve(nextUrl);
                 requireSameOriginAndPath(base, next);
                 return next;
             }
