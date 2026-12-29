@@ -78,6 +78,10 @@ Do not deploy with sample credentials or expose the management API to the public
 
 Peer registration is future-only by default. Historical outbox delivery requires an explicit, bounded, audited operator request. See [Peer Onboarding and Historical Catch-up](docs/PEER_ONBOARDING_AND_HISTORICAL_CATCHUP.md) for the API, paging rules, status meanings and safe staging procedure.
 
+## Interactive OpenMRS FHIR credential setup
+
+Use `python3 scripts/configure-openmrs-fhir.py` on each OpenMRS host to interactively collect a dedicated read-only account, test Patient/Encounter/Observation access from the sync-agent network, and safely save the credentials to the local `.env`. The helper keeps FHIR polling and REST apply disabled. See [Interactive FHIR credential setup](docs/INTERACTIVE_FHIR_SETUP.md).
+
 ## Optional OpenMRS Atomfeed source connector
 
 The standalone engine can optionally poll an OpenMRS Atomfeed feed and fetch each entry's linked REST resource (`v=full`). It sends normalized `UPSERT` events into its own durable outbox; it does not install an OMOD, connect to the OpenMRS database, or apply inbound clinical data.
