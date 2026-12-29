@@ -80,7 +80,7 @@ Peer registration is future-only by default. Historical outbox delivery requires
 
 ## Interactive OpenMRS FHIR credential setup
 
-Use `python3 scripts/configure-openmrs-fhir.py` on each OpenMRS host to interactively collect a dedicated read-only account, test Patient/Encounter/Observation access from the sync-agent network, and safely save the credentials to the local `.env`. The helper keeps FHIR polling and REST apply disabled. See [Interactive FHIR credential setup](docs/INTERACTIVE_FHIR_SETUP.md).
+Use `python3 scripts/configure-openmrs-fhir.py` on each OpenMRS host to create a dedicated read-only OpenMRS service account and role through the REST API (or validate an existing account), test Patient/Encounter/Observation access from the sync-agent network, and safely save credentials to the local `.env`. The helper keeps FHIR polling and REST apply disabled. See [Interactive FHIR service-account setup](docs/INTERACTIVE_FHIR_SETUP.md).
 
 ## Optional OpenMRS Atomfeed source connector
 
