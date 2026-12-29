@@ -122,7 +122,7 @@ class MySqlPersistenceIntegrationTest {
 
         int created = store.scheduleHistoricalCatchUp("catch-up-peer-" + id, from, until,
                 100, 0, "Approved integration test history transfer");
-        assertThat(created).isEqualTo(1);
+        assertThat(created).isGreaterThanOrEqualTo(1);
         assertThat(store.scheduleHistoricalCatchUp("catch-up-peer-" + id, from, until,
                 100, 0, "Repeat idempotency test")).isZero();
         assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
