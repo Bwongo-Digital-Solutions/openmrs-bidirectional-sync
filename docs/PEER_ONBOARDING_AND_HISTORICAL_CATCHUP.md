@@ -78,3 +78,21 @@ summary and must not be used to hide per-peer delivery failures.
    acknowledgement as clinical apply success.
 7. Only proceed to clinical destination apply after identity mapping, cross-site reference rewriting,
    idempotency, and conflict handling have been reviewed and tested with synthetic data.
+
+## Patient-first extraction boundary
+
+The first clinical-data rollout is intentionally limited to FHIR `Patient` resources. The source
+connector will not poll `Encounter` or `Observation` during this phase, including when its
+resource polling method is invoked directly. This is an application-level guard, not merely an
+operator convention.
+
+This does **not** yet authorize clinical destination writes. Keep
+`OPENMRS_FHIR_ENABLED=false` and `OPENMRS_REST_APPLY_ENABLED=false` until the patient mapping,
+FHIR-to-OpenMRS representation, and idempotent destination create/update workflow have passed
+synthetic integration tests.
+
+The current FHIR initial lookback is a rolling window (30 days by default), not a full historical
+patient census. Do not use it as a complete patient migration. A separate bounded patient bootstrap
+with durable progress and operator audit is required before transferring the existing patient
+population. The peer catch-up endpoint only transports events already in the outbox and does not
+perform this source bootstrap.
