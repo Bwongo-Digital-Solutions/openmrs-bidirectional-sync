@@ -115,6 +115,10 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
         String resourceUuid = lastPathSegment(resourceUri);
         String resourceType = entry.resourceType();
         if (resourceType == null || resourceType.isBlank()) resourceType = inferResourceType(resourceUri);
+        if (entry.action() != null && Set.of("VOIDED", "DELETED", "RETIRED", "PURGED").contains(entry.action())) {
+            throw new IllegalStateException("Atomfeed action " + entry.action()
+                    + " is not supported; checkpoint was not advanced");
+        }
         String operation = "UPSERT";
         UUID eventId = UUID.nameUUIDFromBytes(("openmrs-atomfeed:" + entry.id()).getBytes(StandardCharsets.UTF_8));
         SyncEvent event = new SyncEvent(eventId, properties.getSiteId(), resourceType, resourceUuid,
@@ -141,8 +145,18 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
             String id = childText(entry, "id");
             String updatedText = childText(entry, "updated");
             String category = null;
+            String action = null;
             NodeList categories = entry.getElementsByTagNameNS("*", "category");
-            if (categories.getLength() > 0) category = ((Element)categories.item(0)).getAttribute("term");
+            for (int categoryIndex = 0; categoryIndex < categories.getLength(); categoryIndex++) {
+                String term = ((Element) categories.item(categoryIndex)).getAttribute("term");
+                String normalizedTerm = term == null ? "" : term.trim().toUpperCase(Locale.ROOT);
+                if (Set.of("CREATED", "UPDATED", "VOIDED", "DELETED", "RETIRED", "PURGED", "RESTORED")
+                        .contains(normalizedTerm)) {
+                    action = normalizedTerm;
+                } else if (category == null && !term.isBlank()) {
+                    category = term;
+                }
+            }
             String resourceUrl = childText(entry, "content");
             if (resourceUrl == null || resourceUrl.isBlank()) {
                 NodeList links = entry.getElementsByTagNameNS("*", "link");
@@ -154,7 +168,8 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
                 try { updated = OffsetDateTime.parse(updatedText).toInstant(); }
                 catch (Exception ignored) { /* entry ID still provides stable idempotency */ }
             }
-            entries.add(new FeedEntry(id.trim(), resourceUrl == null ? null : resourceUrl.trim(), normalizeType(category), updated));
+            entries.add(new FeedEntry(id.trim(), resourceUrl == null ? null : resourceUrl.trim(),
+                    normalizeType(category), action, updated));
         }
         String previous = null;
         NodeList links = root.getElementsByTagNameNS("*", "link");
@@ -223,6 +238,6 @@ public class OpenMrsAtomFeedConnector implements SourceConnector {
         return nodes.getLength() == 0 ? null : nodes.item(0).getTextContent();
     }
 
-    record FeedEntry(String id, String resourceUrl, String resourceType, Instant updated) {}
+    record FeedEntry(String id, String resourceUrl, String resourceType, String action, Instant updated) {}
     record FeedPage(List<FeedEntry> entries, String previousPage) {}
 }
