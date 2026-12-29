@@ -74,6 +74,10 @@ Each site can operate independently during network outages. Events are durably q
 
 Do not deploy with sample credentials or expose the management API to the public internet.
 
+## Peer onboarding and historical catch-up
+
+Peer registration is future-only by default. Historical outbox delivery requires an explicit, bounded, audited operator request. See [Peer Onboarding and Historical Catch-up](docs/PEER_ONBOARDING_AND_HISTORICAL_CATCHUP.md) for the API, paging rules, status meanings and safe staging procedure.
+
 ## Optional OpenMRS Atomfeed source connector
 
 The standalone engine can optionally poll an OpenMRS Atomfeed feed and fetch each entry's linked REST resource (`v=full`). It sends normalized `UPSERT` events into its own durable outbox; it does not install an OMOD, connect to the OpenMRS database, or apply inbound clinical data.
