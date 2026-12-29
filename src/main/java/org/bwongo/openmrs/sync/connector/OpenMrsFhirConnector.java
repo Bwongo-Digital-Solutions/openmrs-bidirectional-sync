@@ -1,0 +1,232 @@
+package org.bwongo.openmrs.sync.connector;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.bwongo.openmrs.sync.config.SyncProperties;
+import org.bwongo.openmrs.sync.model.SyncEvent;
+import org.bwongo.openmrs.sync.service.ConnectorRegistryService;
+import org.bwongo.openmrs.sync.service.FhirSourceCheckpointService;
+import org.bwongo.openmrs.sync.service.SyncStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+/**
+ * Incremental FHIR R4 source connector. Each resource type has its own durable
+ * watermark. A watermark advances only after every page for that resource type
+ * has been fetched and every resource event has been durably enqueued.
+ *
+ * This connector only extracts and queues events; it never applies clinical data.
+ */
+@Component
+public class OpenMrsFhirConnector implements SourceConnector {
+    private static final Logger log = LoggerFactory.getLogger(OpenMrsFhirConnector.class);
+    private static final List<String> RESOURCE_TYPES = List.of("Patient", "Encounter", "Observation");
+    private static final int MAX_PAGES_PER_RESOURCE = 500;
+    private final SyncProperties properties;
+    private final ConnectorRegistryService registry;
+    private final FhirSourceCheckpointService checkpoints;
+    private final SyncStore store;
+    private final RestClient http;
+    private final ObjectMapper json;
+
+    public OpenMrsFhirConnector(SyncProperties properties, ConnectorRegistryService registry,
+            FhirSourceCheckpointService checkpoints, SyncStore store,
+            RestClient.Builder builder, ObjectMapper json) {
+        this.properties = properties;
+        this.registry = registry;
+        this.checkpoints = checkpoints;
+        this.store = store;
+        this.http = builder.build();
+        this.json = json;
+    }
+
+    @Override
+    public String connectorId() {
+        return properties.getOpenmrsFhirConnectorId();
+    }
+
+    @Scheduled(fixedDelayString = "${sync.openmrs-fhir-poll-interval-ms:30000}")
+    @Override
+    public void pollOnce() {
+        if (!properties.isOpenmrsFhirEnabled()) return;
+        String baseUrl = properties.getOpenmrsFhirBaseUrl();
+        String token = properties.getOpenmrsFhirConnectorToken();
+        if (baseUrl == null || baseUrl.isBlank() || token == null || token.isBlank()) {
+            log.error("OpenMRS FHIR connector enabled but base URL or connector token is missing");
+            return;
+        }
+        if (!registry.authenticate(connectorId(), token)) {
+            log.error("OpenMRS FHIR connector credentials are invalid or connector is disabled: {}", connectorId());
+            return;
+        }
+        try {
+            URI base = fhirBase(baseUrl);
+            for (String resourceType : RESOURCE_TYPES) {
+                try {
+                    pollResource(resourceType, base);
+                } catch (Exception e) {
+                    // A failure in one resource type must not block the other independent streams.
+                    log.warn("OpenMRS FHIR {} poll failed for {}: {}", resourceType, connectorId(), e.toString());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("OpenMRS FHIR poll could not start for {}: {}", connectorId(), e.toString());
+        }
+    }
+
+    void pollResource(String resourceType, URI base) throws Exception {
+        Instant cycleStarted = Instant.now();
+        Instant previous = checkpoints.get(connectorId(), resourceType);
+        Instant initial = cycleStarted.minus(Duration.ofDays(properties.getOpenmrsFhirInitialLookbackDays()));
+        Instant lowerBound = (previous == null ? initial : previous)
+                .minus(Duration.ofSeconds(properties.getOpenmrsFhirOverlapSeconds()));
+
+        URI page = searchUri(base, resourceType, lowerBound);
+        Set<String> visitedPages = new HashSet<>();
+        int pageCount = 0;
+        while (page != null) {
+            if (++pageCount > MAX_PAGES_PER_RESOURCE) {
+                throw new IllegalStateException("FHIR pagination exceeded safety limit for " + resourceType);
+            }
+            if (!visitedPages.add(page.toString())) {
+                throw new IllegalStateException("FHIR server returned a repeated next-page URL for " + resourceType);
+            }
+            Map<String,Object> bundle = requestBundle(page, base);
+            if (!"Bundle".equals(bundle.get("resourceType"))
+                    || !"searchset".equals(bundle.get("type"))) {
+                throw new IllegalStateException("FHIR search did not return a searchset Bundle for " + resourceType);
+            }
+            Object rawEntries = bundle.get("entry");
+            if (rawEntries instanceof List<?> entries) {
+                for (Object rawEntry : entries) {
+                    if (!(rawEntry instanceof Map<?,?> entry)) continue;
+                    Object rawResource = entry.get("resource");
+                    if (!(rawResource instanceof Map<?,?> resource)) continue;
+                    @SuppressWarnings("unchecked")
+                    Map<String,Object> typedResource = (Map<String,Object>) resource;
+                    enqueueResource(resourceType, typedResource);
+                }
+            }
+            page = nextPage(bundle, base);
+        }
+
+        // The watermark is the start of this successful cycle, not the last resource
+        // timestamp. Changes made during pagination are picked up by the overlap next time.
+        Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenmrsFhirSafetyLagSeconds()));
+        if (previous == null || watermark.isAfter(previous)) {
+            checkpoints.advance(connectorId(), resourceType, watermark);
+        }
+        log.info("Completed FHIR {} extraction cycle through {}", resourceType, watermark);
+    }
+
+    private void enqueueResource(String resourceType, Map<String,Object> resource) {
+        Object rawId = resource.get("id");
+        if (rawId == null || rawId.toString().isBlank()) {
+            throw new IllegalStateException("FHIR " + resourceType + " resource has no logical id");
+        }
+        String resourceId = rawId.toString();
+        Map<String,Object> meta = resource.get("meta") instanceof Map<?,?> value
+                ? castMap(value) : Map.of();
+        Object rawUpdated = meta.get("lastUpdated");
+        if (rawUpdated == null || rawUpdated.toString().isBlank()) {
+            throw new IllegalStateException("FHIR " + resourceType + "/" + resourceId + " has no meta.lastUpdated");
+        }
+        Instant updated;
+        try {
+            updated = OffsetDateTime.parse(rawUpdated.toString()).toInstant();
+        } catch (Exception e) {
+            throw new IllegalStateException("Invalid FHIR meta.lastUpdated for " + resourceType + "/" + resourceId, e);
+        }
+        String version = meta.get("versionId") == null ? "" : meta.get("versionId").toString();
+        String identity = properties.getSiteId() + "|" + resourceType + "|" + resourceId + "|"
+                + version + "|" + updated;
+        UUID eventId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+        SyncEvent event = new SyncEvent(eventId, properties.getSiteId(), resourceType, resourceId,
+                "UPSERT", version.isBlank() ? updated.toString() : version, resource, List.of());
+        store.enqueue(event); // Duplicate means the event is already durable; replay is safe.
+    }
+
+    private Map<String,Object> requestBundle(URI uri, URI base) {
+        requireSameOriginAndPath(base, uri);
+        String body = http.get().uri(uri).accept(MediaType.parseMediaType("application/fhir+json"))
+                .headers(headers -> headers.setBasicAuth(
+                        properties.getOpenmrsFhirUsername(), properties.getOpenmrsFhirPassword()))
+                .retrieve().body(String.class);
+        try {
+            return json.readValue(body, new TypeReference<Map<String,Object>>() {});
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to parse OpenMRS FHIR Bundle", e);
+        }
+    }
+
+    private URI searchUri(URI base, String resourceType, Instant lowerBound) {
+        return UriComponentsBuilder.fromUri(base)
+                .pathSegment(resourceType)
+                .queryParam("_lastUpdated", "ge" + lowerBound.toString())
+                .queryParam("_count", properties.getOpenmrsFhirPageSize())
+                .queryParam("_sort", "_lastUpdated")
+                .build().encode().toUri();
+    }
+
+    private URI nextPage(Map<String,Object> bundle, URI base) {
+        Object rawLinks = bundle.get("link");
+        if (!(rawLinks instanceof List<?> links)) return null;
+        for (Object rawLink : links) {
+            if (!(rawLink instanceof Map<?,?> link)) continue;
+            if ("next".equals(link.get("relation")) && link.get("url") != null) {
+                String nextUrl = link.get("url").toString();
+                URI next = nextUrl.startsWith("?") ? URI.create(base.toString() + nextUrl) : base.resolve(nextUrl);
+                requireSameOriginAndPath(base, next);
+                return next;
+            }
+        }
+        return null;
+    }
+
+    private void requireSameOriginAndPath(URI base, URI target) {
+        int basePort = effectivePort(base);
+        int targetPort = effectivePort(target);
+        String basePath = base.getPath().endsWith("/") ? base.getPath() : base.getPath() + "/";
+        if (!Objects.equals(base.getScheme(), target.getScheme())
+                || !Objects.equals(base.getHost(), target.getHost())
+                || basePort != targetPort
+                || !(target.getPath().equals(base.getPath()) || target.getPath().startsWith(basePath))) {
+            throw new IllegalArgumentException("FHIR pagination links must remain under the configured OpenMRS FHIR endpoint");
+        }
+    }
+
+    private URI fhirBase(String configured) {
+        URI uri = URI.create(configured.endsWith("/") ? configured.substring(0, configured.length() - 1) : configured);
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+                || !uri.getPath().endsWith("/ws/fhir2/R4")) {
+            throw new IllegalArgumentException("FHIR base URL must end in /openmrs/ws/fhir2/R4 and contain no credentials, query or fragment");
+        }
+        if (properties.getOpenmrsFhirUsername() == null || properties.getOpenmrsFhirUsername().isBlank()
+                || properties.getOpenmrsFhirPassword() == null || properties.getOpenmrsFhirPassword().isBlank()) {
+            throw new IllegalStateException("OpenMRS FHIR username and password must be configured");
+        }
+        return uri;
+    }
+
+    private int effectivePort(URI uri) {
+        return uri.getPort() >= 0 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> castMap(Map<?,?> value) {
+        return (Map<String,Object>) value;
+    }
+}
