@@ -224,4 +224,77 @@ class OpenMrsFhirConnectorTest {
         verify(registry).authenticate("openmrs-fhir", "connector-token", "REST_FHIR");
         verifyNoInteractions(checkpoints, store);
     }
+    @Test
+    void scheduledPollExtractsAllConfiguredClinicalResourceTypes() {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirEnabled(true);
+        properties.setOpenmrsFhirConnectorToken("connector-token");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        when(registry.authenticate("openmrs-fhir", "connector-token", "REST_FHIR")).thenReturn(true);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        for (int i = 0; i < 3; i++) {
+            server.expect(requestTo(org.hamcrest.Matchers.containsString("/openmrs/ws/fhir2/R4/")))
+                    .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                            MediaType.parseMediaType("application/fhir+json")));
+        }
+
+        connector(properties, registry, checkpoints, store, builder).pollOnce();
+
+        server.verify();
+        for (String resourceType : java.util.List.of("Patient", "Encounter", "Observation")) {
+            verify(checkpoints).get("openmrs-fhir", resourceType);
+            verify(checkpoints).advance(eq("openmrs-fhir"), eq(resourceType), any(Instant.class));
+        }
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void allowsDirectPollingOfEncounterAndObservationWithIndependentCheckpoints() throws Exception {
+        SyncProperties properties = properties();
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        for (String resourceType : java.util.List.of("Encounter", "Observation")) {
+            server.expect(requestTo(org.hamcrest.Matchers.containsString(
+                    "/openmrs/ws/fhir2/R4/" + resourceType + "?")))
+                    .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                            MediaType.parseMediaType("application/fhir+json")));
+        }
+
+        var connector = connector(properties, registry, checkpoints, store, builder);
+        connector.pollResource("Encounter", URI.create(properties.getOpenmrsFhirBaseUrl()));
+        connector.pollResource("Observation", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Encounter"), any(Instant.class));
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Observation"), any(Instant.class));
+    }
+
+    @Test
+    void rejectsMalformedPaginationLinkInsteadOfAdvancingPatientCheckpoint() throws Exception {
+        SyncProperties properties = properties();
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/openmrs/ws/fhir2/R4/Patient?")))
+                .andRespond(withSuccess("""
+                    {"resourceType":"Bundle","type":"searchset","entry":[],"link":["malformed"]}
+                    """, MediaType.parseMediaType("application/fhir+json")));
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("malformed link");
+
+        server.verify();
+        verify(checkpoints, never()).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
+        verifyNoInteractions(store);
+    }
+
 }

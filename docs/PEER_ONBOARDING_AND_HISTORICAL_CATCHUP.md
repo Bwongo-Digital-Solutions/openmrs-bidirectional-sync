@@ -78,3 +78,26 @@ summary and must not be used to hide per-peer delivery failures.
    acknowledgement as clinical apply success.
 7. Only proceed to clinical destination apply after identity mapping, cross-site reference rewriting,
    idempotency, and conflict handling have been reviewed and tested with synthetic data.
+
+## FHIR source extraction scope
+
+The incremental FHIR source connector polls all three configured resource streams:
+`Patient`, `Encounter` and `Observation`. Each resource type has its own durable
+checkpoint, overlap window and pagination cycle. A failure in one stream must not
+advance that stream's checkpoint or prevent the other independent streams from being
+attempted.
+
+Extraction and destination application are separate stages. The connector only
+queues source events in the durable sync pipeline; it does not create or update
+clinical records at the peer. Keep `OPENMRS_FHIR_ENABLED=false` until source
+credentials and connector registration are configured and extraction has been
+validated with synthetic data. Keep `OPENMRS_REST_APPLY_ENABLED=false` until
+patient identity mapping, cross-site reference rewriting for Encounter and
+Observation, idempotency, and conflict handling have passed synthetic
+bidirectional integration tests.
+
+The default initial lookback (30 days) is an incremental starting window, not a
+full historical census. A separately bounded and audited source bootstrap is
+required when the complete historical population must be extracted. The peer
+catch-up endpoint only transports events already present in the local outbox; it
+does not query OpenMRS or create missing source events.
