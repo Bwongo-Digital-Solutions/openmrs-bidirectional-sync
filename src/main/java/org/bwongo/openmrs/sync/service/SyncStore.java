@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.time.Instant;
+import java.sql.Timestamp;
 
 @Service
 public class SyncStore {
@@ -34,6 +36,67 @@ public class SyncStore {
         SyncPeerEntity peer = peerRepository.findById(id).orElseGet(() -> new SyncPeerEntity(id, url, token, enabled));
         peer.update(url, token, enabled);
         peerRepository.save(peer);
+    }
+
+    /**
+     * Explicitly schedules a bounded historical delivery batch for one configured peer.
+     * Registering a peer never calls this method: new peers receive future events only.
+     * Repeated requests are safe because (event_id, peer_site_id) is the delivery key.
+     */
+    @Transactional
+    public int scheduleHistoricalCatchUp(String peerSiteId, Instant from, Instant until,
+                                         int limit, String reason) {
+        if (peerSiteId == null || peerSiteId.isBlank() || peerSiteId.equals(props.getSiteId())) {
+            throw new IllegalArgumentException("A distinct configured peer site is required");
+        }
+        if (from == null || until == null || !from.isBefore(until)) {
+            throw new IllegalArgumentException("Catch-up start must be before end");
+        }
+        if (limit < 1 || limit > 5000) {
+            throw new IllegalArgumentException("Catch-up limit must be between 1 and 5000");
+        }
+        String safeReason = reason == null ? "" : reason.trim();
+        if (safeReason.isBlank() || safeReason.length() > 500) {
+            throw new IllegalArgumentException("An operator reason of 1 to 500 characters is required");
+        }
+        if (!peerRepository.existsById(peerSiteId)) {
+            throw new NoSuchElementException("Peer is not registered: " + peerSiteId);
+        }
+
+        Timestamp start = Timestamp.from(from);
+        Timestamp end = Timestamp.from(until);
+        int created = db.update("""
+                INSERT IGNORE INTO sync_delivery(event_id, peer_site_id)
+                SELECT o.event_id, ?
+                FROM sync_outbox o
+                WHERE o.origin_site_id=?
+                  AND o.created_at >= ? AND o.created_at < ?
+                ORDER BY o.created_at, o.event_id
+                LIMIT ?
+                """, peerSiteId, props.getSiteId(), start, end, limit);
+
+        db.update("""
+                INSERT INTO sync_historical_catchup_audit
+                    (peer_site_id, requested_from, requested_until, requested_limit,
+                     deliveries_created, reason)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, peerSiteId, start, end, limit, created, safeReason);
+
+        db.update("""
+                UPDATE sync_outbox o
+                SET o.status = CASE
+                    WHEN NOT EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id) THEN 'NO_DESTINATION'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id
+                                 AND d.status NOT IN ('DELIVERED','DEAD')) THEN 'PENDING'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id
+                                 AND d.status='DEAD') THEN 'DEAD'
+                    ELSE 'DELIVERED'
+                END
+                WHERE o.origin_site_id=? AND o.created_at >= ? AND o.created_at < ?
+                  AND EXISTS (SELECT 1 FROM sync_delivery d
+                              WHERE d.event_id=o.event_id AND d.peer_site_id=?)
+                """, props.getSiteId(), start, end, peerSiteId);
+        return created;
     }
 
     public List<Map<String,Object>> peers() {
