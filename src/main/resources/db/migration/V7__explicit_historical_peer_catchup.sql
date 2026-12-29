@@ -12,6 +12,7 @@ CREATE TABLE sync_historical_catchup_audit (
   requested_from DATETIME(6) NOT NULL,
   requested_until DATETIME(6) NOT NULL,
   requested_limit INT NOT NULL,
+  requested_offset INT NOT NULL,
   deliveries_created INT NOT NULL,
   reason VARCHAR(500) NOT NULL,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
