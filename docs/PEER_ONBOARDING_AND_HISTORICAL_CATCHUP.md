@@ -66,38 +66,51 @@ Example:
 Per-peer rows in `sync_delivery` remain the source of truth. The outbox status is only an aggregate
 summary and must not be used to hide per-peer delivery failures.
 
+## FHIR source extraction configuration
+
+The connector binds Spring environment variables under the `sync` prefix. Therefore, use
+`SYNC_OPENMRS_FHIR_*` names (not `OPENMRS_FHIR_*`). The same prefix rule applies to the
+Atomfeed and REST destination properties. See `.env.example` for the complete variable list.
+
+For each site, configure:
+- `SYNC_OPENMRS_FHIR_ENABLED=false` until the connector is registered and credentials are verified.
+- `SYNC_OPENMRS_FHIR_CONNECTOR_ID=openmrs-fhir`.
+- `SYNC_OPENMRS_FHIR_CONNECTOR_TOKEN` with the one-time token returned by connector registration.
+- `SYNC_OPENMRS_FHIR_BASE_URL` ending in `/openmrs/ws/fhir2/R4`.
+- `SYNC_OPENMRS_FHIR_USERNAME` and `SYNC_OPENMRS_FHIR_PASSWORD` for an OpenMRS account with
+  permission to search the required resources.
+- `SYNC_OPENMRS_FHIR_INITIAL_LOOKBACK_DAYS`, page size, overlap and safety lag as appropriate.
+
+Register the connector using the sync agent's authenticated
+`POST /api/v1/connectors` endpoint with connector type `REST_FHIR`. The registration token is
+shown only once; store it securely and never commit it to Git.
+
 ## Safe staging sequence
 
-1. Keep `OPENMRS_FHIR_ENABLED=false` and `OPENMRS_REST_APPLY_ENABLED=false`.
+1. Keep `SYNC_OPENMRS_FHIR_ENABLED=false` and `SYNC_OPENMRS_REST_APPLY_ENABLED=false`.
 2. Register the peer with a unique site ID and a strong shared token.
 3. Verify VPN reachability and the peer's sync-agent health endpoint.
-4. For ordinary operation, allow new outbox events to create future deliveries.
-5. For an approved historical transfer, identify the exact date interval and event volume first,
-   then call the catch-up endpoint in bounded pages and record the operator reason.
-6. Inspect per-peer delivery states and remote inbox acknowledgements. Do not interpret transport
-   acknowledgement as clinical apply success.
-7. Only proceed to clinical destination apply after identity mapping, cross-site reference rewriting,
-   idempotency, and conflict handling have been reviewed and tested with synthetic data.
+4. Register the FHIR connector on each site, store its one-time token securely, and verify the
+   configured OpenMRS FHIR base URL and read permissions.
+5. Enable FHIR source extraction only after both sites' configuration is validated. Extraction
+   queues events in the local durable outbox; it does not create or update clinical records at the peer.
+6. Inspect per-resource checkpoints, outbox events, per-peer delivery rows, and remote inbox
+   acknowledgements. Do not interpret transport acknowledgement as clinical apply success.
+7. For an approved historical transfer, identify the exact interval and event volume first, then use
+   the audited peer catch-up endpoint in bounded pages. Remember that catch-up transports only events
+   already present in the outbox.
+8. Keep `SYNC_OPENMRS_REST_APPLY_ENABLED=false` until patient identity mapping, cross-site
+   reference rewriting for Encounter and Observation, idempotency, and conflict handling have
+   passed synthetic bidirectional integration tests.
 
 ## FHIR source extraction scope
 
-The incremental FHIR source connector polls all three configured resource streams:
-`Patient`, `Encounter` and `Observation`. Each resource type has its own durable
-checkpoint, overlap window and pagination cycle. A failure in one stream must not
-advance that stream's checkpoint or prevent the other independent streams from being
-attempted.
+The incremental FHIR R4 source connector polls all three configured resource streams:
+`Patient`, `Encounter` and `Observation`. Each resource type has its own durable checkpoint,
+overlap window and pagination cycle. A failure in one stream must not advance that stream's
+checkpoint or prevent the other independent streams from being attempted.
 
-Extraction and destination application are separate stages. The connector only
-queues source events in the durable sync pipeline; it does not create or update
-clinical records at the peer. Keep `OPENMRS_FHIR_ENABLED=false` until source
-credentials and connector registration are configured and extraction has been
-validated with synthetic data. Keep `OPENMRS_REST_APPLY_ENABLED=false` until
-patient identity mapping, cross-site reference rewriting for Encounter and
-Observation, idempotency, and conflict handling have passed synthetic
-bidirectional integration tests.
-
-The default initial lookback (30 days) is an incremental starting window, not a
-full historical census. A separately bounded and audited source bootstrap is
-required when the complete historical population must be extracted. The peer
-catch-up endpoint only transports events already present in the local outbox; it
-does not query OpenMRS or create missing source events.
+The default initial lookback (30 days) is an incremental starting window, not a full historical
+census. A separately bounded and audited source bootstrap is required when the complete historical
+population must be extracted. The peer catch-up endpoint only transports events already present in
+the local outbox; it does not query OpenMRS or create missing source events.
