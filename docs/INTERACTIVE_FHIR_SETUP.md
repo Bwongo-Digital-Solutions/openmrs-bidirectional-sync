@@ -47,7 +47,7 @@ Choose **2) Use an existing dedicated read-only service account** if the account
 - Only after all three FHIR endpoints return HTTP 200 does the helper offer to update `.env`.
 - It preserves unrelated settings and sets `.env` permissions to `600`.
 - It explicitly keeps `SYNC_OPENMRS_FHIR_ENABLED=false` and `SYNC_OPENMRS_REST_APPLY_ENABLED=false`.
-- It optionally recreates **only** the sync-agent container. If `docker-compose.openmrs.yml` exists, it includes that overlay. It does not restart OpenMRS or MySQL.
+- After saving `.env`, it asks whether to apply the settings immediately or defer them. **Apply now** force-recreates only the sync-agent container (including the OpenMRS network overlay when present); it does not restart OpenMRS or MySQL. **Apply later** leaves the running container untouched; the new values take effect the next time the sync-agent is started or recreated.
 
 ## Safety gates
 
