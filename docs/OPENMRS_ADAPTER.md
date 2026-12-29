@@ -91,3 +91,32 @@ This engine-side integration does not require an OMOD. It currently emits UPSERT
 The standalone engine can apply received inbox events through OpenMRS REST Web Services when `OPENMRS_REST_APPLY_ENABLED=true`. Configure the REST v1 base URL, a dedicated OpenMRS integration account, and a narrow `OPENMRS_REST_RESOURCE_ALLOWLIST`. The initial implementation supports Patient, Person, Encounter and Obs by default. Existing resources are updated using OpenMRS REST partial-update POST semantics; missing resources are created by POSTing to the collection endpoint. Clinical DELETE/VOID requests use REST DELETE without `purge=true`. Network requests are made outside inbox-claim transactions. Failed applies use durable exponential retries and become `DEAD` after the configured maximum attempts.
 
 The adapter does not guarantee that arbitrary resources can be created: required references (concepts, encounter types, locations, providers, care settings, etc.) must already exist and be mapped at the destination. It does not yet implement a complete dependency graph, patient identity matching, cross-site UUID mapping, or resource-specific conflict merge policies. Keep it disabled until validated against the exact OpenMRS and REST module versions and a non-production dataset.
+
+
+## Incremental OpenMRS FHIR R4 source connector (initial implementation)
+
+The engine includes an optional FHIR R4 polling connector for Patient, Encounter and Observation. It reads the local OpenMRS FHIR2 endpoint and queues the returned FHIR resource representation as an UPSERT event. It does not write to OpenMRS and does not enable destination apply.
+
+Configuration (disabled by default):
+
+- `OPENMRS_FHIR_ENABLED=false`
+- `OPENMRS_FHIR_CONNECTOR_ID=openmrs-fhir`
+- `OPENMRS_FHIR_CONNECTOR_TOKEN` — token returned when registering this connector as type `REST_FHIR`
+- `OPENMRS_FHIR_BASE_URL` — local endpoint ending in `/openmrs/ws/fhir2/R4`
+- `OPENMRS_FHIR_USERNAME` and `OPENMRS_FHIR_PASSWORD` — dedicated read-only OpenMRS account
+- `OPENMRS_FHIR_POLL_INTERVAL_MS=30000`
+- `OPENMRS_FHIR_PAGE_SIZE=100`
+- `OPENMRS_FHIR_INITIAL_LOOKBACK_DAYS=30`
+- `OPENMRS_FHIR_OVERLAP_SECONDS=120`
+- `OPENMRS_FHIR_SAFETY_LAG_SECONDS=30`
+
+The migration creates independent durable watermarks for Patient, Encounter and Observation under the connector ID. Each resource type is polled independently. A watermark advances only after all pages have been fetched and all returned resource events have been durably enqueued. A failed page or invalid resource leaves that resource type's watermark unchanged. The next poll re-reads an overlap window; deterministic event IDs make re-enqueueing safe.
+
+Pagination links are restricted to the configured FHIR endpoint origin and path. The connector enforces a page-count limit and rejects repeated next-page URLs. FHIR resources must include a logical `id` and `meta.lastUpdated`; `meta.versionId` is retained as the event base version when available.
+
+Important limitations before staging:
+
+- The connector has not yet been proven against both installed OpenMRS sites under long-running polling, interruption and restart.
+- FHIR resource UUID preservation and reference resolution at the destination are not solved by extraction. Do not enable REST apply.
+- This is an incremental extraction mechanism, not a deletion/void feed. Absence from a search result must never be interpreted as deletion.
+- Use a dedicated read-only OpenMRS account and keep both source polling and destination apply disabled until the connector's CI and two-site staging checks pass.
