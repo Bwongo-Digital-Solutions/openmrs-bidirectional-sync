@@ -145,15 +145,7 @@ public class DeliveryQueue {
                 WHERE event_id=? AND peer_site_id=? AND status='DEAD'
                 """, eventId, peerSiteId);
 
-        db.update("""
-                UPDATE sync_outbox
-                SET status = CASE
-                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status='DEAD') THEN 'DEAD'
-                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status<>'DELIVERED') THEN 'PENDING'
-                    ELSE 'DELIVERED'
-                END
-                WHERE event_id=?
-                """, eventId, eventId, eventId);
+        refreshOutboxStatus(eventId);
         return true;
     }
 
