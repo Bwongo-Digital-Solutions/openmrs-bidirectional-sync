@@ -116,7 +116,7 @@ public class SyncStore {
         } catch (DuplicateKeyException duplicate) { return false; }
         int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE enabled=TRUE AND site_id<>?",
                 e.eventId().toString(), props.getSiteId());
-        if (deliveries == 0) db.update("UPDATE sync_outbox SET status='DELIVERED' WHERE event_id=?", e.eventId().toString());
+        if (deliveries == 0) db.update("UPDATE sync_outbox SET status='NO_DESTINATION' WHERE event_id=?", e.eventId().toString());
         return true;
     }
 
