@@ -7,8 +7,10 @@ Run this helper separately on **each OpenMRS host** (Site A and Site B). It can 
 From the sync repository directory:
 
 ```bash
-python3 scripts/configure-openmrs-fhir.py
+./scripts/configure-openmrs-fhir.sh
 ```
+
+The shell entry point checks for Python 3 and Docker, resolves the repository paths automatically, and invokes the Python provisioning helper. It can be run from any working directory. If the executable bit is not set in a local checkout, use `bash scripts/configure-openmrs-fhir.sh`.
 
 The helper prompts for:
 
