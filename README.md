@@ -68,7 +68,7 @@ Each site can operate independently during network outages. Events are durably q
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - [ ] Token rotation, mTLS/OAuth options, rate limits and independent security review.
-- [x] Audited dead-letter replay endpoint for inbox events (`POST /api/v1/inbox/{eventId}/replay`) with MySQL lifecycle coverage.
+- [x] Audited dead-letter replay endpoint for inbox events (`POST /api/v1/inbox/{eventId}/replay`) with MySQL lifecycle coverage.\n- [x] Operator-authorized outbound delivery replay endpoint (`POST /api/v1/outbox/{eventId}/deliveries/{peerSiteId}/replay`) with a durable replay audit trail; requires integration-test and two-site staging verification.
 - [ ] Two-agent MySQL end-to-end tests and end-to-end tests against exact ClinicHIS/OpenMRS module versions.
 - [ ] Admin UI, monitoring dashboards and operational runbooks.
 
