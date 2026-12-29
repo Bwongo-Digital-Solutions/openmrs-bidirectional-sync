@@ -45,15 +45,15 @@ public class SyncStore {
      */
     @Transactional
     public int scheduleHistoricalCatchUp(String peerSiteId, Instant from, Instant until,
-                                         int limit, String reason) {
+                                         int limit, int offset, String reason) {
         if (peerSiteId == null || peerSiteId.isBlank() || peerSiteId.equals(props.getSiteId())) {
             throw new IllegalArgumentException("A distinct configured peer site is required");
         }
         if (from == null || until == null || !from.isBefore(until)) {
             throw new IllegalArgumentException("Catch-up start must be before end");
         }
-        if (limit < 1 || limit > 5000) {
-            throw new IllegalArgumentException("Catch-up limit must be between 1 and 5000");
+        if (limit < 1 || limit > 5000 || offset < 0 || offset > 1000000) {
+            throw new IllegalArgumentException("Catch-up limit must be 1..5000 and offset 0..1000000");
         }
         String safeReason = reason == null ? "" : reason.trim();
         if (safeReason.isBlank() || safeReason.length() > 500) {
@@ -72,15 +72,15 @@ public class SyncStore {
                 WHERE o.origin_site_id=?
                   AND o.created_at >= ? AND o.created_at < ?
                 ORDER BY o.created_at, o.event_id
-                LIMIT ?
-                """, peerSiteId, props.getSiteId(), start, end, limit);
+                LIMIT ? OFFSET ?
+                """, peerSiteId, props.getSiteId(), start, end, limit, offset);
 
         db.update("""
                 INSERT INTO sync_historical_catchup_audit
-                    (peer_site_id, requested_from, requested_until, requested_limit,
+                    (peer_site_id, requested_from, requested_until, requested_limit, requested_offset,
                      deliveries_created, reason)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, peerSiteId, start, end, limit, created, safeReason);
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, peerSiteId, start, end, limit, offset, created, safeReason);
 
         db.update("""
                 UPDATE sync_outbox o
@@ -114,7 +114,7 @@ public class SyncStore {
                     e.eventId().toString(), e.originSiteId(), e.resourceType(), e.resourceUuid(), e.operation(),
                     e.baseVersion(), enc(e.payload()), enc(e.visitedSites()));
         } catch (DuplicateKeyException duplicate) { return false; }
-        int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE enabled=TRUE AND site_id<>?",
+        int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE site_id<>?",
                 e.eventId().toString(), props.getSiteId());
         if (deliveries == 0) db.update("UPDATE sync_outbox SET status='NO_DESTINATION' WHERE event_id=?", e.eventId().toString());
         return true;
