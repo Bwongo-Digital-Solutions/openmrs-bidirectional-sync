@@ -66,12 +66,7 @@ public class DeliveryQueue {
                 UPDATE sync_delivery SET status='DELIVERED', last_error=NULL
                 WHERE event_id=? AND peer_site_id=?
                 """, task.eventId(), task.peerSiteId());
-        db.update("""
-                UPDATE sync_outbox SET status='DELIVERED'
-                WHERE event_id=? AND NOT EXISTS (
-                    SELECT 1 FROM sync_delivery WHERE event_id=? AND status<>'DELIVERED'
-                )
-                """, task.eventId(), task.eventId());
+        refreshOutboxStatus(task.eventId());
     }
 
     @Transactional
@@ -83,12 +78,7 @@ public class DeliveryQueue {
                     UPDATE sync_delivery SET status='DEAD', last_error=?
                     WHERE event_id=? AND peer_site_id=?
                     """, safeError, task.eventId(), task.peerSiteId());
-            db.update("""
-                    UPDATE sync_outbox SET status='DEAD'
-                    WHERE event_id=? AND EXISTS (
-                        SELECT 1 FROM sync_delivery WHERE event_id=? AND status='DEAD'
-                    )
-                    """, task.eventId(), task.eventId());
+            refreshOutboxStatus(task.eventId());
         } else {
             long delaySeconds = Math.min(3600L, 5L << Math.min(task.attempts(), 9));
             db.update("""
@@ -97,7 +87,25 @@ public class DeliveryQueue {
                         next_attempt_at=DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL ? SECOND)
                     WHERE event_id=? AND peer_site_id=?
                     """, safeError, delaySeconds, task.eventId(), task.peerSiteId());
+            refreshOutboxStatus(task.eventId());
         }
+    }
+
+    /**
+     * The outbox status summarizes all per-peer deliveries. A single DEAD peer must
+     * not hide another peer's pending delivery.
+     */
+    private void refreshOutboxStatus(String eventId) {
+        db.update("""
+                UPDATE sync_outbox
+                SET status = CASE
+                    WHEN NOT EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=?) THEN 'NO_DESTINATION'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status NOT IN ('DELIVERED','DEAD')) THEN 'PENDING'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status='DEAD') THEN 'DEAD'
+                    ELSE 'DELIVERED'
+                END
+                WHERE event_id=?
+                """, eventId, eventId, eventId, eventId);
     }
 
     /**
