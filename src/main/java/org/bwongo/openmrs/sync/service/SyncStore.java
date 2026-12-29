@@ -84,7 +84,7 @@ public class SyncStore {
 
         db.update("""
                 UPDATE sync_outbox o
-                SET o.status = CASE
+                SET status = CASE
                     WHEN NOT EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id) THEN 'NO_DESTINATION'
                     WHEN EXISTS (SELECT 1 FROM sync_delivery d WHERE d.event_id=o.event_id
                                  AND d.status NOT IN ('DELIVERED','DEAD')) THEN 'PENDING'
@@ -207,6 +207,9 @@ public class SyncStore {
 
     public Map<String,Object> counts() {
         return db.queryForMap("SELECT (SELECT COUNT(*) FROM sync_outbox WHERE status='PENDING') AS pending_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='NO_DESTINATION') AS no_destination_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='DEAD') AS dead_outbox," +
+                "(SELECT COUNT(*) FROM sync_outbox WHERE status='DELIVERED') AS delivered_outbox," +
                 "(SELECT COUNT(*) FROM sync_inbox) AS inbox_count," +
                 "(SELECT COUNT(*) FROM sync_inbox WHERE processing_status IN ('RECEIVED','RETRY','APPLYING')) AS pending_inbox," +
                 "(SELECT COUNT(*) FROM sync_inbox WHERE processing_status='DEAD') AS dead_inbox," +
