@@ -153,11 +153,11 @@ class MySqlPersistenceIntegrationTest {
                 id.toString(), peerA, peerB);
         DeliveryQueue.DeliveryTask failedPeer = new DeliveryQueue.DeliveryTask(
                 id.toString(), properties.getSiteId(), "Patient", "patient-" + id,
-                "UPSERT", null, "{\\"uuid\\":\\"patient\\"}", "[]",
+                "UPSERT", null, "{}", "[]",
                 peerA, "http://10.200.0.10:8090", "aggregate-peer-token-a-1234567890", 12);
         DeliveryQueue.DeliveryTask pendingPeer = new DeliveryQueue.DeliveryTask(
                 id.toString(), properties.getSiteId(), "Patient", "patient-" + id,
-                "UPSERT", null, "{\\"uuid\\":\\"patient\\"}", "[]",
+                "UPSERT", null, "{}", "[]",
                 peerB, "http://10.200.0.11:8090", "aggregate-peer-token-b-1234567890", 1);
 
         deliveryQueue.failed(failedPeer, "peer A unreachable", 12);
