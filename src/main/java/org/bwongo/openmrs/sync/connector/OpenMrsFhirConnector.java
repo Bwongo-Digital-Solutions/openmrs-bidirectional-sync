@@ -124,7 +124,7 @@ public class OpenMrsFhirConnector implements SourceConnector {
 
         // The watermark is the start of this successful cycle, not the last resource
         // timestamp. Changes made during pagination are picked up by the overlap next time.
-        Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenMrsFhirSafetyLagSeconds()));
+        Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenmrsFhirSafetyLagSeconds()));
         if (previous == null || watermark.isAfter(previous)) {
             checkpoints.advance(connectorId(), resourceType, watermark);
         }
