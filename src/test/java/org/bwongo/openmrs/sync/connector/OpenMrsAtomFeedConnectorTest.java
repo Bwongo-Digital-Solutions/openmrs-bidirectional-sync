@@ -85,4 +85,74 @@ class OpenMrsAtomFeedConnectorTest {
                 .hasMessageContaining("configured OpenMRS origin");
         server.verify();
     }
+    @Test
+    void selectsResourceCategoryWhenActionCategoryAppearsFirst() throws Exception {
+        SyncProperties properties = new SyncProperties();
+        properties.setSiteId("clinic-a");
+        properties.setOpenmrsAtomfeedConnectorId("openmrs-atomfeed");
+        properties.setOpenmrsAtomfeedFeedUrl("https://emr.example.org/openmrs/ws/atomfeed/patient/recent");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        SyncStore store = mock(SyncStore.class);
+        when(registry.sourceCursor("openmrs-atomfeed")).thenReturn(null);
+        when(registry.accept(eq("openmrs-atomfeed"), any(), eq("entry-created"), same(store))).thenReturn(true);
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String feed = """
+                <feed xmlns="http://www.w3.org/2005/Atom">
+                  <entry>
+                    <id>entry-created</id><updated>2026-12-28T10:00:00Z</updated>
+                    <category term="CREATED"/><category term="patient"/>
+                    <content><![CDATA[/openmrs/ws/rest/v1/patient/patient-uuid?v=full]]></content>
+                  </entry>
+                </feed>
+                """;
+        server.expect(requestTo("https://emr.example.org/openmrs/ws/atomfeed/patient/recent"))
+                .andRespond(withSuccess(feed, MediaType.APPLICATION_XML));
+        server.expect(requestTo("https://emr.example.org/openmrs/ws/rest/v1/patient/patient-uuid?v=full"))
+                .andRespond(withSuccess("{\"uuid\":\"patient-uuid\"}", MediaType.APPLICATION_JSON));
+
+        OpenMrsAtomFeedConnector connector = new OpenMrsAtomFeedConnector(
+                properties, registry, store, builder, new ObjectMapper());
+        connector.processFeed(properties.getOpenmrsAtomfeedFeedUrl());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(org.bwongo.openmrs.sync.model.SyncEvent.class);
+        verify(registry).accept(eq("openmrs-atomfeed"), captor.capture(), eq("entry-created"), same(store));
+        assertThat(captor.getValue().resourceType()).isEqualTo("Patient");
+        server.verify();
+    }
+
+    @Test
+    void refusesVoidAndDeleteActionsWithoutAdvancingCheckpoint() throws Exception {
+        SyncProperties properties = new SyncProperties();
+        properties.setSiteId("clinic-a");
+        properties.setOpenmrsAtomfeedConnectorId("openmrs-atomfeed");
+        properties.setOpenmrsAtomfeedFeedUrl("https://emr.example.org/openmrs/ws/atomfeed/patient/recent");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        SyncStore store = mock(SyncStore.class);
+        when(registry.sourceCursor("openmrs-atomfeed")).thenReturn(null);
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String feed = """
+                <feed xmlns="http://www.w3.org/2005/Atom">
+                  <entry><id>entry-voided</id><category term="patient"/>
+                    <category term="VOIDED"/>
+                    <content><![CDATA[/openmrs/ws/rest/v1/patient/patient-uuid?v=full]]></content>
+                  </entry>
+                </feed>
+                """;
+        server.expect(requestTo("https://emr.example.org/openmrs/ws/atomfeed/patient/recent"))
+                .andRespond(withSuccess(feed, MediaType.APPLICATION_XML));
+
+        OpenMrsAtomFeedConnector connector = new OpenMrsAtomFeedConnector(
+                properties, registry, store, builder, new ObjectMapper());
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> connector.processFeed(properties.getOpenmrsAtomfeedFeedUrl()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("checkpoint was not advanced");
+        verify(registry, never()).accept(anyString(), any(), anyString(), any());
+        server.verify();
+    }
+
 }
