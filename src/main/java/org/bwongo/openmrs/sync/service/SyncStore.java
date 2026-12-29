@@ -11,6 +11,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.time.Instant;
@@ -18,6 +20,7 @@ import java.sql.Timestamp;
 
 @Service
 public class SyncStore {
+    private static final Logger log = LoggerFactory.getLogger(SyncStore.class);
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final SyncProperties props;
@@ -35,7 +38,8 @@ public class SyncStore {
     public void addPeer(String id, String url, String token, boolean enabled) {
         SyncPeerEntity peer = peerRepository.findById(id).orElseGet(() -> new SyncPeerEntity(id, url, token, enabled));
         peer.update(url, token, enabled);
-        peerRepository.save(peer);
+        peerRepository.saveAndFlush(peer);
+        log.info("Registered peer {} (enabled={})", id, enabled);
     }
 
     /**
@@ -117,6 +121,7 @@ public class SyncStore {
         int deliveries = db.update("INSERT INTO sync_delivery(event_id,peer_site_id) SELECT ?,site_id FROM sync_peer WHERE site_id<>?",
                 e.eventId().toString(), props.getSiteId());
         if (deliveries == 0) db.update("UPDATE sync_outbox SET status='NO_DESTINATION' WHERE event_id=?", e.eventId().toString());
+        log.info("Enqueued event {} with {} outbound peer delivery row(s)", e.eventId(), deliveries);
         return true;
     }
 
