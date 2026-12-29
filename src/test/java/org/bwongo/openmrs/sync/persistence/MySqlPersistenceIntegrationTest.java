@@ -3,6 +3,7 @@ package org.bwongo.openmrs.sync.persistence;
 import org.bwongo.openmrs.sync.persistence.entity.SyncPeerEntity;
 import org.bwongo.openmrs.sync.persistence.repository.SyncPeerRepository;
 import org.bwongo.openmrs.sync.service.ConnectorRegistryService;
+import org.bwongo.openmrs.sync.service.DeliveryQueue;
 import org.bwongo.openmrs.sync.service.SyncStore;
 import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.model.SyncEvent;
@@ -32,6 +33,7 @@ class MySqlPersistenceIntegrationTest {
     @Autowired SyncPeerRepository peers;
     @Autowired ConnectorRegistryService connectors;
     @Autowired SyncStore store;
+    @Autowired DeliveryQueue deliveryQueue;
     @Autowired SyncProperties properties;
     @Autowired JdbcTemplate db;
 

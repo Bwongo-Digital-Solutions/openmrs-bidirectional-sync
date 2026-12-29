@@ -64,13 +64,13 @@ Each site can operate independently during network outages. Events are durably q
 - [x] Durable connector registry, independent connector credentials (PBKDF2 token hashes), connector health and source checkpoints; checkpoint updates share the event-acceptance transaction.
 - [x] First optional OpenMRS Atomfeed polling connector: reads feed entries, fetches REST `v=full` resources, normalizes UPSERT events and uses the connector registry's durable cursor.
 - [ ] OpenMRS Core 2.9 OMOD connector (optional) and CDC connector (optional).
-- [x] Initial optional OpenMRS REST destination adapter with resource allowlist, UUID-preserving UPSERT, safe DELETE/VOID calls, durable inbox retries and apply status.\n- [ ] Broader REST/FHIR resource resolver and resource-specific validation, provenance and resource-specific merge adapters.
+- [x] Initial optional OpenMRS REST destination adapter with a limited resource allowlist and durable inbox retries. DELETE/VOID are rejected.\n- [ ] Cross-site resource identity mapping and reference resolution; do not enable REST apply for live clinical data until this is implemented and validated. The REST create API does not document a client-supplied UUID preservation guarantee.\n- [ ] Broader REST/FHIR resource resolver and resource-specific validation, provenance and resource-specific merge adapters.
 - [ ] Full bootstrap/reconciliation, dependency ordering and checkpoints.
 - [ ] Patient identity matching, UUID mapping, tombstones/void semantics and resource-specific merge policies.
 - [ ] Token rotation, mTLS/OAuth options, rate limits and independent security review.
-- [x] Audited dead-letter replay endpoint for inbox events (`POST /api/v1/inbox/{eventId}/replay`) with MySQL lifecycle coverage.
-- [ ] Two-agent MySQL end-to-end tests and end-to-end tests against exact ClinicHIS/OpenMRS module versions.
-- [ ] Admin UI, monitoring dashboards and operational runbooks.
+- [x] Audited dead-letter replay endpoint for inbox events (`POST /api/v1/inbox/{eventId}/replay`) with MySQL lifecycle coverage.\n- [ ] Operator-authorized outbound delivery replay endpoint (`POST /api/v1/outbox/{eventId}/deliveries/{peerSiteId}/replay`) with a durable replay audit trail; integration-test and two-site staging verification pending.
+- [x] Two-agent MySQL end-to-end test with independent MySQL databases and synthetic bidirectional events.\n- [ ] End-to-end validation against the exact ClinicHIS/OpenMRS Core and REST Web Services module versions.
+- [x] Initial operations dashboard, shell scripts and operational runbooks.\n- [ ] Production-grade monitoring, alerting and security review.
 
 Do not deploy with sample credentials or expose the management API to the public internet.
 

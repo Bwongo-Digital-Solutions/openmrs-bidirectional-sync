@@ -5,6 +5,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class DeliveryQueue {
@@ -96,5 +98,61 @@ public class DeliveryQueue {
                     WHERE event_id=? AND peer_site_id=?
                     """, safeError, delaySeconds, task.eventId(), task.peerSiteId());
         }
+    }
+
+    /**
+     * Re-queues one terminal outbound delivery after an operator decision.
+     * The audit record is written in the same transaction as the state change.
+     */
+    @Transactional
+    public boolean replayDeadDelivery(String eventId, String peerSiteId, String reason) {
+        List<Map<String, Object>> rows = db.queryForList("""
+                SELECT attempts, last_error
+                FROM sync_delivery
+                WHERE event_id=? AND peer_site_id=? AND status='DEAD'
+                FOR UPDATE
+                """, eventId, peerSiteId);
+        if (rows.isEmpty()) return false;
+
+        Map<String, Object> row = rows.get(0);
+        String replayReason = reason == null || reason.isBlank()
+                ? "Operator requested replay" : reason.trim();
+        replayReason = replayReason.substring(0, Math.min(500, replayReason.length()));
+        String previousError = (String) row.get("last_error");
+        if (previousError != null) previousError = previousError.substring(0, Math.min(4000, previousError.length()));
+
+        db.update("""
+                INSERT INTO sync_delivery_replay_audit
+                    (event_id, peer_site_id, attempts_before, error_before, replay_reason)
+                VALUES (?, ?, ?, ?, ?)
+                """, eventId, peerSiteId, ((Number) row.get("attempts")).intValue(),
+                previousError, replayReason);
+
+        db.update("""
+                UPDATE sync_delivery
+                SET status='PENDING', attempts=0, last_error=NULL,
+                    next_attempt_at=CURRENT_TIMESTAMP(6),
+                    replay_count=replay_count+1,
+                    last_replayed_at=CURRENT_TIMESTAMP(6)
+                WHERE event_id=? AND peer_site_id=? AND status='DEAD'
+                """, eventId, peerSiteId);
+
+        db.update("""
+                UPDATE sync_outbox
+                SET status = CASE
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status='DEAD') THEN 'DEAD'
+                    WHEN EXISTS (SELECT 1 FROM sync_delivery WHERE event_id=? AND status<>'DELIVERED') THEN 'PENDING'
+                    ELSE 'DELIVERED'
+                END
+                WHERE event_id=?
+                """, eventId, eventId, eventId);
+        return true;
+    }
+
+    public Optional<String> deliveryStatus(String eventId, String peerSiteId) {
+        List<String> statuses = db.query("""
+                SELECT status FROM sync_delivery WHERE event_id=? AND peer_site_id=?
+                """, (rs, rowNum) -> rs.getString(1), eventId, peerSiteId);
+        return statuses.stream().findFirst();
     }
 }

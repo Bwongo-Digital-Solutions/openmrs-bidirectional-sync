@@ -41,7 +41,7 @@ Authenticated operations (set SYNC_ADMIN_TOKEN in .env):
   metrics           Show synchronization counters
   inbox             Show latest inbox events
   conflicts         Show open conflicts
-  replay EVENT_ID   Replay a DEAD inbox event
+  replay EVENT_ID   Replay a DEAD inbound inbox event\n  replay-delivery EVENT_ID PEER_SITE_ID  Replay a DEAD outbound delivery
   connector-add     Register connector; requires CONNECTOR_ID, CONNECTOR_TYPE,
                     CONNECTOR_NAME. Save the returned token once.
 
@@ -85,6 +85,10 @@ case "$cmd" in
   replay)
     require_auth; : "${1:?Usage: sync.sh replay EVENT_ID}"
     "${CURL[@]}" -X POST "$BASE_URL/api/v1/inbox/$1/replay" "${AUTH[@]}"; echo ;;
+  replay-delivery)
+    require_auth; : "${1:?Usage: sync.sh replay-delivery EVENT_ID PEER_SITE_ID}"
+    : "${2:?Usage: sync.sh replay-delivery EVENT_ID PEER_SITE_ID}"
+    "${CURL[@]}" -X POST "$BASE_URL/api/v1/outbox/$1/deliveries/$2/replay" "${AUTH[@]}"; echo ;;
   connector-add)
     require_auth
     : "${CONNECTOR_ID:?Set CONNECTOR_ID}"

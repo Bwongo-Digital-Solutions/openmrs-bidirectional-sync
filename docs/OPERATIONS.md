@@ -72,3 +72,16 @@ curl -i http://127.0.0.1:8090/actuator/health
 ```
 
 The health endpoint should return HTTP 200 with status `UP`. Keep the `.env` file private and do not commit site-specific credentials or peer tokens.
+
+
+### Dead-letter replay
+
+The `replay EVENT_ID` command applies only to a dead-letter **inbound inbox** event. It does not retry an outbound peer delivery.
+
+For a dead outbound delivery, use the admin-protected endpoint or CLI command:
+
+```bash
+./scripts/sync.sh replay-delivery EVENT_ID PEER_SITE_ID
+```
+
+This operation is permitted only when that event's delivery to the specified peer is in `DEAD` state. It resets that delivery's retry counter, schedules it immediately, and writes a durable audit record containing the previous attempt count, last error and operator-supplied reason (when provided). It does not replay or alter the inbound inbox record. Confirm the destination peer is reachable and its credentials are correct before replaying.
