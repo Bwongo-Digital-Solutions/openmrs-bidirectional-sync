@@ -1,0 +1,16 @@
+# Optional OpenMRS integration overlay.
+# Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.openmrs.yml up -d --build
+services:
+  sync-agent:
+    networks:
+      - default
+      - openmrs-backend
+
+networks:
+  # Keep the sync database and agent on the project's private default network.
+  default: {}
+  # Attach only the sync agent to the existing OpenMRS network.
+  openmrs-backend:
+    external: true
+    name: ${OPENMRS_DOCKER_NETWORK:?Set OPENMRS_DOCKER_NETWORK in .env to the existing OpenMRS Docker network}

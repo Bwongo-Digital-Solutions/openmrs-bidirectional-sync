@@ -48,6 +48,14 @@ jobs:
       MYSQL_E2E_PASSWORD_B: sync-e2e-password
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Docker Compose configurations
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          OPENMRS_DOCKER_NETWORK=openmrs-test docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.openmrs.yml \
+            config --quiet
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

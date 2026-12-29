@@ -127,3 +127,7 @@ Management API routes require `Authorization: Bearer $SYNC_ADMIN_TOKEN`. Incomin
 - `POST /api/v1/inbox/{eventId}/replay` — re-queue one `DEAD` inbox event after correcting the underlying issue. This endpoint requires the admin bearer token; it returns `202` when queued, `404` when the event does not exist and `409` when the event is not dead-lettered. Replay resets the retry counter for a new attempt cycle while retaining replay count and last replay timestamp.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/OPENMRS_ADAPTER.md](docs/OPENMRS_ADAPTER.md).
+
+## Optional OpenMRS Docker network attachment
+
+For deployments where OpenMRS runs in a separate Docker Compose project on the same host, see [Optional OpenMRS Docker network attachment](docs/OPENMRS_DOCKER_NETWORK.md). It uses a Compose overlay and the site-specific `OPENMRS_DOCKER_NETWORK` setting to attach only the sync agent to the existing OpenMRS network. Standalone deployments can continue using the base Compose file.
