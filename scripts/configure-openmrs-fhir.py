@@ -2,6 +2,7 @@
 """Interactively validate and save read-only OpenMRS FHIR credentials."""
 
 from getpass import getpass
+import json
 from pathlib import Path
 import os
 import re
@@ -72,6 +73,160 @@ def curl_config_quote(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "").replace("\r", "") + '"'
 
 
+
+def docker_api_request(container, config_path, url, method="GET", payload=None):
+    command = [
+        "docker", "run", "--rm", "--network", f"container:{container}",
+        "-v", f"{config_path}:/run/openmrs-curl.conf:ro",
+        "curlimages/curl:8.12.1", "--config", "/run/openmrs-curl.conf",
+        "--silent", "--show-error", "--connect-timeout", "10", "--max-time", "45",
+        "--request", method, "-H", "Accept: application/json",
+        "-H", "Content-Type: application/json",
+        "--write-out", "\n__HTTP_STATUS__:%{http_code}",
+    ]
+    if payload is not None:
+        payload_path = config_path.with_name("payload.json")
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(payload_path, 0o600)
+        # Mount the containing temporary directory so the payload remains private.
+        command[command.index("-v") + 1] = f"{config_path.parent}:/run/openmrs:ro"
+        command[command.index("/run/openmrs-curl.conf")] = "/run/openmrs/curl.conf"
+        command += ["--data-binary", "@/run/openmrs/payload.json"]
+    command.append(url)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Docker/curl request failed")
+    match = re.search(r"\n__HTTP_STATUS__:(\d{3})$", result.stdout)
+    if not match:
+        raise RuntimeError("Could not read HTTP status from OpenMRS REST response")
+    body = result.stdout[:match.start()]
+    try:
+        parsed = json.loads(body) if body else {}
+    except json.JSONDecodeError:
+        parsed = {"raw": body[:1000]}
+    return int(match.group(1)), parsed
+
+
+def provision_readonly_user(container, fhir_base):
+    print("\nOptional: create the dedicated account automatically through OpenMRS REST.")
+    print("This requires an OpenMRS administrator account with user/role management privileges.")
+    if input("Create the account now? [y/N]: ").strip().lower() != "y":
+        return None
+
+    rest_base = input("OpenMRS REST v1 base URL [http://backend:8080/openmrs/ws/rest/v1]: ").strip()
+    rest_base = (rest_base or "http://backend:8080/openmrs/ws/rest/v1").rstrip("/")
+    if not re.match(r"^https?://[^\s]+$", rest_base):
+        raise ValueError("Invalid OpenMRS REST URL")
+
+    admin_user = input("OpenMRS administrator username: ").strip()
+    admin_password = getpass("OpenMRS administrator password (hidden): ")
+    if not admin_user or not admin_password:
+        raise ValueError("Administrator credentials are required for account provisioning")
+
+    username = input("New service-account username [sync_fhir_reader]: ").strip() or "sync_fhir_reader"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,50}", username):
+        raise ValueError("Invalid service-account username")
+    if username.lower() in {"admin", "administrator", "root", "superuser"}:
+        raise ValueError("Refusing an administrator username for the service account")
+    password = getpass("New service-account password (hidden): ")
+    if len(password) < 12:
+        raise ValueError("Use a service-account password of at least 12 characters")
+    given = input("Service-account person's given name [FHIR]: ").strip() or "FHIR"
+    family = input("Service-account person's family name [Integration]: ").strip() or "Integration"
+
+    with tempfile.TemporaryDirectory(prefix="openmrs-admin-") as temp_dir:
+        os.chmod(temp_dir, 0o700)
+        config = Path(temp_dir) / "curl.conf"
+        config.write_text("user = " + curl_config_quote(admin_user + ":" + admin_password) + "\n", encoding="utf-8")
+        os.chmod(config, 0o600)
+
+        status, privilege_response = docker_api_request(
+            container, config, rest_base + "/privilege?v=full&limit=1000"
+        )
+        if status != 200:
+            raise RuntimeError(f"Cannot list OpenMRS privileges (HTTP {status}); no account was created")
+        privileges = privilege_response.get("results", [])
+        safe = []
+        for item in privileges:
+            name = item.get("name", "")
+            lower = name.lower()
+            resource_match = any(term in lower for term in ("patient", "encounter", "observation", "obs"))
+            read_only_name = bool(re.match(r"^(get|view|view all|view patients|view encounters|view observations)\b", lower))
+            dangerous = any(term in lower for term in ("add ", "edit ", "delete ", "purge ", "void ", "retire ", "manage ", "create "))
+            if resource_match and read_only_name and not dangerous and item.get("uuid"):
+                safe.append(item)
+        print("\nExisting candidate read privileges found on this OpenMRS installation:")
+        for item in safe:
+            print("  - " + item["name"])
+        if not safe:
+            raise RuntimeError("No recognizable read privileges were found. No account was created; inspect this server's privilege catalogue first.")
+
+        print("\nEnter the exact privilege names to grant, comma-separated.")
+        print("Select only the read privileges required for Patient, Encounter and Observation.")
+        selected_names = [part.strip() for part in input("Privileges: ").split(",") if part.strip()]
+        by_name = {item["name"]: item for item in safe}
+        if len(selected_names) != len(set(selected_names)) or any(name not in by_name for name in selected_names):
+            raise RuntimeError("Selection includes a duplicate or privilege not in the safe candidate list")
+        covered = " ".join(selected_names).lower()
+        for resource, aliases in {
+            "Patient": ("patient",),
+            "Encounter": ("encounter",),
+            "Observation": ("observation", "obs"),
+        }.items():
+            if not any(alias in name.lower() for name in selected_names for alias in aliases):
+                raise RuntimeError(f"No read privilege selected for {resource}; no account was created")
+
+        role_name = "FHIR Source Read Only"
+        from urllib.parse import quote
+        status, role_response = docker_api_request(
+            container, config, rest_base + "/role?q=" + quote(role_name) + "&v=full"
+        )
+        if status != 200:
+            raise RuntimeError(f"Cannot check existing roles (HTTP {status})")
+        matches = [r for r in role_response.get("results", []) if r.get("name") == role_name and not r.get("retired")]
+        if matches:
+            role = matches[0]
+            existing = {p.get("name") for p in role.get("privileges", [])}
+            wanted = set(selected_names)
+            inherited = role.get("inheritedRoles", [])
+            if existing != wanted or inherited:
+                raise RuntimeError("An existing FHIR Source Read Only role has different privileges/inherited roles. Refusing to modify it automatically.")
+            role_uuid = role["uuid"]
+        else:
+            payload = {
+                "name": role_name,
+                "description": "Dedicated read-only source account for OpenMRS FHIR Patient, Encounter and Observation extraction.",
+                "privileges": [{"uuid": by_name[name]["uuid"]} for name in selected_names],
+                "inheritedRoles": [],
+            }
+            status, created = docker_api_request(container, config, rest_base + "/role", "POST", payload)
+            if status not in (200, 201) or not created.get("uuid"):
+                raise RuntimeError(f"Could not create least-privilege role (HTTP {status}); response: {created}")
+            role_uuid = created["uuid"]
+
+        status, user_response = docker_api_request(
+            container, config, rest_base + "/user?q=" + quote(username) + "&v=default"
+        )
+        if status != 200:
+            raise RuntimeError(f"Cannot check whether service account exists (HTTP {status})")
+        if any(u.get("username") == username for u in user_response.get("results", [])):
+            raise RuntimeError(f"User {username!r} already exists; refusing to change its password or roles")
+
+        payload = {
+            "username": username,
+            "password": password,
+            "systemId": "FHIR-SYNC-" + os.urandom(8).hex(),
+            "person": {"names": [{"givenName": given, "familyName": family}], "gender": "U"},
+            "roles": [{"uuid": role_uuid}],
+        }
+        status, created_user = docker_api_request(container, config, rest_base + "/user", "POST", payload)
+        if status not in (200, 201) or not created_user.get("uuid"):
+            raise RuntimeError(f"Could not create service account (HTTP {status}); response: {created_user}")
+        print("Created the new service account and a role with no inherited roles.")
+        print("Verify its effective privileges in the OpenMRS UI before using it.")
+        return username, password
+
+
 def main():
     print("\nOpenMRS FHIR read-only credential setup")
     print("---------------------------------------")
@@ -86,23 +241,30 @@ def main():
         print("ERROR: enter a valid http(s) FHIR base URL.", file=sys.stderr)
         return 2
 
-    username = input("Dedicated read-only OpenMRS username: ").strip()
-    if not username:
-        print("ERROR: username is required.", file=sys.stderr)
-        return 2
-    if username.lower() in {"admin", "administrator", "root", "superuser"}:
-        print("ERROR: use a dedicated non-administrator account, not this username.", file=sys.stderr)
-        return 2
-
-    password = getpass("OpenMRS password (input hidden): ")
-    if not password:
-        print("ERROR: password is required.", file=sys.stderr)
-        return 2
-
     container = input(f"Sync-agent container [{DEFAULT_CONTAINER}]: ").strip() or DEFAULT_CONTAINER
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", container):
         print("ERROR: invalid container name.", file=sys.stderr)
         return 2
+
+    try:
+        provisioned = provision_readonly_user(container, base)
+    except Exception as exc:
+        print(f"ERROR: account provisioning failed: {exc}", file=sys.stderr)
+        return 2
+    if provisioned:
+        username, password = provisioned
+    else:
+        username = input("Existing dedicated read-only OpenMRS username: ").strip()
+        if not username:
+            print("ERROR: username is required.", file=sys.stderr)
+            return 2
+        if username.lower() in {"admin", "administrator", "root", "superuser"}:
+            print("ERROR: use a dedicated non-administrator account, not this username.", file=sys.stderr)
+            return 2
+        password = getpass("OpenMRS password (input hidden): ")
+        if not password:
+            print("ERROR: password is required.", file=sys.stderr)
+            return 2
 
     # Keep credentials out of command-line arguments and Docker environment variables.
     with tempfile.TemporaryDirectory(prefix="openmrs-fhir-") as temp_dir:
