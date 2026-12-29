@@ -23,16 +23,14 @@ import java.time.OffsetDateTime;
 import java.util.*;
 
 /**
- * Incremental FHIR R4 source connector. Each resource type has its own durable
- * watermark. A watermark advances only after every page for that resource type
- * has been fetched and every matching resource event has been durably enqueued.
- *
- * This connector only extracts and queues events; it never applies clinical data.
+ * Incremental FHIR R4 source connector. The initial clinical rollout is
+ * deliberately Patient-only. Patient events are extracted and queued; this
+ * connector never applies clinical data.
  */
 @Component
 public class OpenMrsFhirConnector implements SourceConnector {
     private static final Logger log = LoggerFactory.getLogger(OpenMrsFhirConnector.class);
-    private static final List<String> RESOURCE_TYPES = List.of("Patient", "Encounter", "Observation");
+    private static final List<String> RESOURCE_TYPES = List.of("Patient");
     private static final int MAX_PAGES_PER_RESOURCE = 500;
     private final SyncProperties properties;
     private final ConnectorRegistryService registry;
@@ -77,7 +75,6 @@ public class OpenMrsFhirConnector implements SourceConnector {
                 try {
                     pollResource(resourceType, base);
                 } catch (Exception e) {
-                    // A failure in one resource type must not block the other independent streams.
                     log.warn("OpenMRS FHIR {} poll failed for {}: {}", resourceType, connectorId(), e.toString());
                 }
             }
@@ -87,6 +84,9 @@ public class OpenMrsFhirConnector implements SourceConnector {
     }
 
     void pollResource(String resourceType, URI base) throws Exception {
+        if (!RESOURCE_TYPES.contains(resourceType)) {
+            throw new IllegalArgumentException("FHIR resource type is not enabled for the patient-first rollout: " + resourceType);
+        }
         Instant cycleStarted = Instant.now();
         Instant previous = checkpoints.get(connectorId(), resourceType);
         Instant initial = cycleStarted.minus(Duration.ofDays(properties.getOpenmrsFhirInitialLookbackDays()));
@@ -132,8 +132,6 @@ public class OpenMrsFhirConnector implements SourceConnector {
                             }
                         }
                     }
-                    // Included resources and OperationOutcome entries are not independent
-                    // results of this resource-type search and must not be enqueued.
                     if (mode != null && !"match".equals(mode)) continue;
 
                     Object rawResource = entry.get("resource");
@@ -153,8 +151,6 @@ public class OpenMrsFhirConnector implements SourceConnector {
             page = nextPage(bundle, base);
         }
 
-        // The watermark is the start of this successful cycle, not the last resource
-        // timestamp. Changes made during pagination are picked up by the overlap next time.
         Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenmrsFhirSafetyLagSeconds()));
         if (previous == null || watermark.isAfter(previous)) {
             checkpoints.advance(connectorId(), resourceType, watermark);
@@ -186,8 +182,6 @@ public class OpenMrsFhirConnector implements SourceConnector {
         UUID eventId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
         SyncEvent event = new SyncEvent(eventId, properties.getSiteId(), resourceType, resourceId,
                 "UPSERT", version.isBlank() ? updated.toString() : version, resource, List.of());
-        // false means this deterministic event ID was already durably enqueued.
-        // Any database failure throws and prevents this resource checkpoint advancing.
         store.enqueue(event);
     }
 
@@ -215,17 +209,31 @@ public class OpenMrsFhirConnector implements SourceConnector {
 
     private URI nextPage(Map<String,Object> bundle, URI base) {
         Object rawLinks = bundle.get("link");
-        if (!(rawLinks instanceof List<?> links)) return null;
-        for (Object rawLink : links) {
-            if (!(rawLink instanceof Map<?,?> link)) continue;
-            if ("next".equals(link.get("relation")) && link.get("url") != null) {
-                String nextUrl = link.get("url").toString();
-                URI next = nextUrl.startsWith("?") ? URI.create(base.toString() + nextUrl) : base.resolve(nextUrl);
-                requireSameOriginAndPath(base, next);
-                return next;
+        if (rawLinks == null) return null;
+        if (!(rawLinks instanceof List<?> links)) {
+            throw new IllegalStateException("FHIR Bundle link must be an array when present");
+        }
+        URI nextPage = null;
+        for (int index = 0; index < links.size(); index++) {
+            Object rawLink = links.get(index);
+            if (!(rawLink instanceof Map<?,?> link)) {
+                throw new IllegalStateException("FHIR Bundle contains a malformed link at index " + index);
+            }
+            Object relation = link.get("relation");
+            if ("next".equals(relation)) {
+                Object rawUrl = link.get("url");
+                if (rawUrl == null || rawUrl.toString().isBlank()) {
+                    throw new IllegalStateException("FHIR next link has no URL");
+                }
+                if (nextPage != null) {
+                    throw new IllegalStateException("FHIR Bundle contains multiple next links");
+                }
+                String nextUrl = rawUrl.toString();
+                nextPage = nextUrl.startsWith("?") ? URI.create(base.toString() + nextUrl) : base.resolve(nextUrl);
+                requireSameOriginAndPath(base, nextPage);
             }
         }
-        return null;
+        return nextPage;
     }
 
     private void requireSameOriginAndPath(URI base, URI target) {
