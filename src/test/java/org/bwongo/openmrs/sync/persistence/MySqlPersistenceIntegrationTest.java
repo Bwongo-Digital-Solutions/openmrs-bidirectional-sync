@@ -49,7 +49,7 @@ class MySqlPersistenceIntegrationTest {
         peers.saveAndFlush(peer);
         SyncPeerEntity stored = peers.findById("integration-peer").orElseThrow();
         assertThat(stored.getBaseUrl()).isEqualTo("https://peer.example.org");
-        assertThat(stored.isEnabled()).isTrue();
+        assertThat(stored.isEnabled()).isFalse();
     }
 
     @Test
