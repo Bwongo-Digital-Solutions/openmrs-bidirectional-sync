@@ -225,7 +225,7 @@ class OpenMrsFhirConnectorTest {
         verifyNoInteractions(checkpoints, store);
     }
     @Test
-    void scheduledPollExtractsPatientsOnlyDuringTheInitialClinicalRollout() {
+    void scheduledPollExtractsAllConfiguredClinicalResourceTypes() {
         SyncProperties properties = properties();
         properties.setOpenmrsFhirEnabled(true);
         properties.setOpenmrsFhirConnectorToken("connector-token");
@@ -234,32 +234,45 @@ class OpenMrsFhirConnectorTest {
         FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
         SyncStore store = mock(SyncStore.class);
         RestClient.Builder builder = RestClient.builder();
-        MockRestServiceServer server = server(builder,
-                "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}");
-        
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        for (int i = 0; i < 3; i++) {
+            server.expect(requestTo(org.hamcrest.Matchers.containsString("/openmrs/ws/fhir2/R4/")))
+                    .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                            MediaType.parseMediaType("application/fhir+json")));
+        }
+
         connector(properties, registry, checkpoints, store, builder).pollOnce();
 
         server.verify();
-        verify(checkpoints).get("openmrs-fhir", "Patient");
-        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
-        verify(checkpoints, never()).get("openmrs-fhir", "Encounter");
-        verify(checkpoints, never()).get("openmrs-fhir", "Observation");
+        for (String resourceType : java.util.List.of("Patient", "Encounter", "Observation")) {
+            verify(checkpoints).get("openmrs-fhir", resourceType);
+            verify(checkpoints).advance(eq("openmrs-fhir"), eq(resourceType), any(Instant.class));
+        }
         verifyNoInteractions(store);
     }
 
     @Test
-    void refusesEncounterAndObservationEvenWhenPollResourceIsCalledDirectly() {
+    void allowsDirectPollingOfEncounterAndObservationWithIndependentCheckpoints() throws Exception {
         SyncProperties properties = properties();
         ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
         FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
         SyncStore store = mock(SyncStore.class);
-        var connector = connector(properties, registry, checkpoints, store, RestClient.builder());
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        for (String resourceType : java.util.List.of("Encounter", "Observation")) {
+            server.expect(requestTo(org.hamcrest.Matchers.containsString(
+                    "/openmrs/ws/fhir2/R4/" + resourceType + "?")))
+                    .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                            MediaType.parseMediaType("application/fhir+json")));
+        }
 
-        assertThatThrownBy(() -> connector.pollResource("Encounter", URI.create(properties.getOpenmrsFhirBaseUrl())))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("patient-first rollout");
-        assertThatThrownBy(() -> connector.pollResource("Observation", URI.create(properties.getOpenmrsFhirBaseUrl())))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("patient-first rollout");
-        verifyNoInteractions(checkpoints, store);
+        var connector = connector(properties, registry, checkpoints, store, builder);
+        connector.pollResource("Encounter", URI.create(properties.getOpenmrsFhirBaseUrl()));
+        connector.pollResource("Observation", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Encounter"), any(Instant.class));
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Observation"), any(Instant.class));
     }
 
     @Test
