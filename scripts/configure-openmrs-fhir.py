@@ -165,7 +165,7 @@ def provision_account(container, rest_base):
         if len(auth_matches) != 1:
             raise RuntimeError("Could not uniquely inspect the built-in Authenticated role; refusing provisioning")
         auth_privileges = [p.get("name", "") for p in auth_matches[0].get("privileges", [])]
-        dangerous = [p for p in auth_privileges if re.match(r"^(Add|Edit|Delete|Purge|Void|Retire|Manage)\\b", p, re.I)]
+        dangerous = [p for p in auth_privileges if re.match(r"^(Add|Edit|Delete|Purge|Void|Retire|Manage)\b", p, re.I)]
         if dangerous:
             raise RuntimeError("Authenticated role includes potentially powerful privileges: " + ", ".join(dangerous) + ". Review manually; no account created.")
 
