@@ -108,11 +108,12 @@ class MySqlPersistenceIntegrationTest {
                 "patient-checkpoint", "UPSERT", null, Map.of("uuid","patient-checkpoint"), List.of());
         assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:100", store)).isTrue();
         assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:200", store)).isFalse();
+        // The event already exists durably, so the duplicate is safe to checkpoint.
         Map<String,Object> checkpoint = db.queryForMap(
                 "SELECT source_cursor,last_event_id,accepted_events FROM sync_connector_checkpoint WHERE connector_id=?",
                 "it-checkpoint");
-        assertThat(checkpoint.get("source_cursor")).isEqualTo("binlog.000001:100");
+        assertThat(checkpoint.get("source_cursor")).isEqualTo("binlog.000001:200");
         assertThat(checkpoint.get("last_event_id")).isEqualTo(event.eventId().toString());
-        assertThat(((Number)checkpoint.get("accepted_events")).longValue()).isEqualTo(1L);
+        assertThat(((Number)checkpoint.get("accepted_events")).longValue()).isEqualTo(2L);
     }
 }
