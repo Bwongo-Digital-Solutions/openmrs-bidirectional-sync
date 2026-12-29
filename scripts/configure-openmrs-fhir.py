@@ -137,9 +137,6 @@ def main():
                 print(f"  {resource}: ERROR ({exc})")
                 failures.append(resource)
 
-        # Clear Python references before leaving the temporary directory.
-        del password
-        del username
 
     if failures:
         print("\nCredentials were NOT written to .env because validation failed.")
