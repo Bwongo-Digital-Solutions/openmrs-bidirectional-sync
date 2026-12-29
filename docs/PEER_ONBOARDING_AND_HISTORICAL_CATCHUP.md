@@ -17,7 +17,7 @@ trusted site-to-site network.
 ## Explicit historical catch-up
 
 Historical catch-up schedules deliveries for events already present in the local `sync_outbox`.
-It does not query OpenMRS directly and does not create missing historical source events. If older
+It selects by the event's `sync_outbox.created_at` timestamp (when the sync engine accepted the event), not by a patient's encounter date or the clinical resource's own date. It does not query OpenMRS directly and does not create missing historical source events. If older
 OpenMRS records have not yet been extracted into the outbox, first complete a separately reviewed
 FHIR source backfill/polling process. This endpoint only schedules transport of already captured
 events.
