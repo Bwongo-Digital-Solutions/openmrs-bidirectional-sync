@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +100,72 @@ class MySqlPersistenceIntegrationTest {
         } finally {
             properties.setMaxAttempts(originalMaxAttempts);
         }
+    }
+
+    @Test
+    void peerRegistrationIsFutureOnlyAndHistoricalCatchUpIsExplicitAndIdempotent() {
+        UUID id = UUID.randomUUID();
+        Instant from = Instant.now().minusSeconds(10);
+        Instant until = Instant.now().plusSeconds(60);
+        SyncEvent historical = new SyncEvent(id, properties.getSiteId(), "Patient",
+                "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
+
+        assertThat(store.enqueue(historical)).isTrue();
+        assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
+                String.class, id.toString())).isEqualTo("NO_DESTINATION");
+
+        store.addPeer("catch-up-peer-" + id, "http://10.200.0.9:8090",
+                "catch-up-shared-token-that-is-long-enough-123", true);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=?",
+                Integer.class, id.toString())).isZero();
+
+        int created = store.scheduleHistoricalCatchUp("catch-up-peer-" + id, from, until,
+                100, 0, "Approved integration test history transfer");
+        assertThat(created).isEqualTo(1);
+        assertThat(store.scheduleHistoricalCatchUp("catch-up-peer-" + id, from, until,
+                100, 0, "Repeat idempotency test")).isZero();
+        assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
+                String.class, id.toString())).isEqualTo("PENDING");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_historical_catchup_audit WHERE peer_site_id=?",
+                Integer.class, "catch-up-peer-" + id)).isEqualTo(2);
+
+        UUID futureId = UUID.randomUUID();
+        SyncEvent future = new SyncEvent(futureId, properties.getSiteId(), "Patient",
+                "patient-" + futureId, "UPSERT", null, Map.of("uuid", "patient-" + futureId), List.of());
+        assertThat(store.enqueue(future)).isTrue();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM sync_delivery WHERE event_id=? AND peer_site_id=?",
+                Integer.class, futureId.toString(), "catch-up-peer-" + id)).isEqualTo(1);
+    }
+
+    @Test
+    void aggregateOutboxStatusWaitsForEveryPeerAndDoesNotHidePendingDelivery() {
+        UUID id = UUID.randomUUID();
+        String peerA = "aggregate-a-" + id;
+        String peerB = "aggregate-b-" + id;
+        store.addPeer(peerA, "http://10.200.0.10:8090", "aggregate-peer-token-a-1234567890", true);
+        store.addPeer(peerB, "http://10.200.0.11:8090", "aggregate-peer-token-b-1234567890", true);
+        SyncEvent event = new SyncEvent(id, properties.getSiteId(), "Patient",
+                "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
+
+        assertThat(store.enqueue(event)).isTrue();
+        DeliveryQueue.DeliveryTask failedPeer = new DeliveryQueue.DeliveryTask(
+                id.toString(), properties.getSiteId(), "Patient", "patient-" + id,
+                "UPSERT", null, "{\\"uuid\\":\\"patient\\"}", "[]",
+                peerA, "http://10.200.0.10:8090", "aggregate-peer-token-a-1234567890", 12);
+        DeliveryQueue.DeliveryTask pendingPeer = new DeliveryQueue.DeliveryTask(
+                id.toString(), properties.getSiteId(), "Patient", "patient-" + id,
+                "UPSERT", null, "{\\"uuid\\":\\"patient\\"}", "[]",
+                peerB, "http://10.200.0.11:8090", "aggregate-peer-token-b-1234567890", 1);
+
+        deliveryQueue.failed(failedPeer, "peer A unreachable", 12);
+        assertThat(db.queryForObject("SELECT status FROM sync_delivery WHERE event_id=? AND peer_site_id=?",
+                String.class, id.toString(), peerA)).isEqualTo("DEAD");
+        assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
+                String.class, id.toString())).isEqualTo("PENDING");
+
+        deliveryQueue.delivered(pendingPeer);
+        assertThat(db.queryForObject("SELECT status FROM sync_outbox WHERE event_id=?",
+                String.class, id.toString())).isEqualTo("DEAD");
     }
 
     @Test
