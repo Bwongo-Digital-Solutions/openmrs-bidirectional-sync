@@ -76,7 +76,7 @@ def docker_request(container, config_path, url, method="GET", payload=None, acce
         "curlimages/curl:8.12.1", "--config", "/run/openmrs-curl.conf",
         "--silent", "--show-error", "--connect-timeout", "10", "--max-time", "45",
         "--request", method, "-H", f"Accept: {accept}",
-        "--write-out", "\\n__HTTP_STATUS__:%{http_code}",
+        "--write-out", "\n__HTTP_STATUS__:%{http_code}",
     ]
     if payload is not None:
         payload_path = config_path.with_name("payload.json")
@@ -89,7 +89,7 @@ def docker_request(container, config_path, url, method="GET", payload=None, acce
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "Docker/curl request failed")
-    match = re.search(r"\\n__HTTP_STATUS__:(\\d{3})$", result.stdout)
+    match = re.search(r"\n__HTTP_STATUS__:(\d{3})$", result.stdout)
     if not match:
         raise RuntimeError("Could not read HTTP status from OpenMRS response")
     body = result.stdout[:match.start()]
@@ -102,7 +102,7 @@ def docker_request(container, config_path, url, method="GET", payload=None, acce
 
 def fhir_check(container, config_path, base_url, label):
     failures = []
-    print(f"\\nChecking {label} access from the sync-agent network...")
+    print(f"\nChecking {label} access from the sync-agent network...")
     for resource in RESOURCES:
         url = f"{base_url.rstrip('/')}/{resource}?_count=1&_summary=count"
         command = [
@@ -128,7 +128,7 @@ def fhir_check(container, config_path, base_url, label):
 
 
 def provision_account(container, rest_base):
-    print("\\nAccount creation requires an OpenMRS administrator account.")
+    print("\nAccount creation requires an OpenMRS administrator account.")
     print("The administrator password is requested privately and is never saved.")
     admin_user = input("OpenMRS administrator username: ").strip()
     if not admin_user:
@@ -143,7 +143,7 @@ def provision_account(container, rest_base):
     if username.lower() in {"admin", "administrator", "root", "superuser"}:
         raise ValueError("Refusing an administrator username for the service account")
     password = getpass("New service-account password (hidden): ")
-    if len(password) < 12 or not re.search(r"[a-z]", password) or not re.search(r"[A-Z]", password) or not re.search(r"\\d", password):
+    if len(password) < 12 or not re.search(r"[a-z]", password) or not re.search(r"[A-Z]", password) or not re.search(r"\d", password):
         raise ValueError("Use at least 12 characters including upper-case, lower-case and a digit")
     given = input("Service-account person's given name [FHIR]: ").strip() or "FHIR"
     family = input("Service-account person's family name [Integration]: ").strip() or "Integration"
@@ -151,7 +151,7 @@ def provision_account(container, rest_base):
     with tempfile.TemporaryDirectory(prefix="openmrs-admin-") as temp_dir:
         os.chmod(temp_dir, 0o700)
         config = Path(temp_dir) / "curl.conf"
-        config.write_text("user = " + curl_config_quote(admin_user + ":" + admin_password) + "\\n", encoding="utf-8")
+        config.write_text("user = " + curl_config_quote(admin_user + ":" + admin_password) + "\n", encoding="utf-8")
         os.chmod(config, 0o600)
 
         # Check the built-in Authenticated role. OpenMRS grants its privileges to
@@ -239,22 +239,22 @@ def provision_account(container, rest_base):
 
 
 def main():
-    print("\\nOpenMRS FHIR source-account setup")
+    print("\nOpenMRS FHIR source-account setup")
     print("=================================")
     print("Run on the host where the sync-agent container runs. Repeat separately on Site A and Site B.")
-    print("This provisions an OpenMRS user through the supported REST API; it does not write to the OpenMRS database.\\n")
+    print("This provisions an OpenMRS user through the supported REST API; it does not write to the OpenMRS database.\n")
 
     current = parse_env(ENV_FILE)
     default_base = current.get("SYNC_OPENMRS_FHIR_BASE_URL") or DEFAULT_FHIR_BASE
     base = input(f"FHIR R4 base URL [{default_base}]: ").strip() or default_base
     base = base.rstrip("/")
-    if not re.match(r"^https?://[^\\s]+$", base):
+    if not re.match(r"^https?://[^\s]+$", base):
         print("ERROR: enter a valid http(s) FHIR base URL.", file=sys.stderr)
         return 2
     rest_default = current.get("SYNC_OPENMRS_REST_BASE_URL") or DEFAULT_REST_BASE
     rest_base = input(f"OpenMRS REST v1 base URL [{rest_default}]: ").strip() or rest_default
     rest_base = rest_base.rstrip("/")
-    if not re.match(r"^https?://[^\\s]+$", rest_base):
+    if not re.match(r"^https?://[^\s]+$", rest_base):
         print("ERROR: enter a valid http(s) REST base URL.", file=sys.stderr)
         return 2
     container = input(f"Sync-agent container [{DEFAULT_CONTAINER}]: ").strip() or DEFAULT_CONTAINER
@@ -262,7 +262,7 @@ def main():
         print("ERROR: invalid container name.", file=sys.stderr)
         return 2
 
-    print("\\nChoose account setup:")
+    print("\nChoose account setup:")
     print("  1) Create a new dedicated read-only service account (recommended)")
     print("  2) Use an existing dedicated read-only service account")
     choice = input("Selection [1]: ").strip() or "1"
@@ -284,15 +284,15 @@ def main():
         with tempfile.TemporaryDirectory(prefix="openmrs-fhir-") as temp_dir:
             os.chmod(temp_dir, 0o700)
             config = Path(temp_dir) / "curl.conf"
-            config.write_text("user = " + curl_config_quote(username + ":" + password) + "\\n", encoding="utf-8")
+            config.write_text("user = " + curl_config_quote(username + ":" + password) + "\n", encoding="utf-8")
             os.chmod(config, 0o600)
             if not fhir_check(container, config, base, "service account"):
-                print("\\nFHIR validation failed. Credentials were NOT saved to .env.")
+                print("\nFHIR validation failed. Credentials were NOT saved to .env.")
                 if choice == "1":
                     print("The account may already have been created. Do not rerun account creation with the same username; inspect it in OpenMRS and use option 2 after correcting permissions.")
                 return 1
 
-        print("\\nAll three FHIR resource checks passed.")
+        print("\nAll three FHIR resource checks passed.")
         if input("Save credentials to this host's .env? [y/N]: ").strip().lower() != "y":
             print("Cancelled; .env was not changed.")
             return 0
@@ -306,7 +306,7 @@ def main():
         print(f"Saved credentials to {ENV_FILE}; permissions set to 600.")
         print("FHIR polling remains DISABLED. REST apply remains DISABLED.")
 
-        if input("\\nRecreate ONLY the sync-agent now to load .env? [y/N]: ").strip().lower() == "y":
+        if input("\nRecreate ONLY the sync-agent now to load .env? [y/N]: ").strip().lower() == "y":
             compose = ["docker", "compose", "-f", "docker-compose.yml"]
             if (ROOT / "docker-compose.openmrs.yml").exists():
                 compose += ["-f", "docker-compose.openmrs.yml"]
@@ -319,7 +319,7 @@ def main():
         else:
             print("Not restarted. Recreate only sync-agent later to load the saved settings.")
 
-        print("\\nSetup complete. FHIR polling and clinical destination writes remain disabled.")
+        print("\nSetup complete. FHIR polling and clinical destination writes remain disabled.")
         print("Do not enable polling until synthetic-data-only extraction is enforced or the source contains only synthetic records.")
         return 0
     except Exception as exc:
