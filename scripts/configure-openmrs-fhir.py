@@ -306,7 +306,11 @@ def main():
         print(f"Saved credentials to {ENV_FILE}; permissions set to 600.")
         print("FHIR polling remains DISABLED. REST apply remains DISABLED.")
 
-        if input("\nRecreate ONLY the sync-agent now to load .env? [y/N]: ").strip().lower() == "y":
+        print("\\nApply the saved .env settings:")
+        print("  1) Apply now: force-recreate ONLY the sync-agent container")
+        print("  2) Apply later: leave the running container unchanged; settings load the next time it is started/recreated")
+        apply_choice = input("Selection [2]: ").strip() or "2"
+        if apply_choice == "1":
             compose = ["docker", "compose", "-f", "docker-compose.yml"]
             if (ROOT / "docker-compose.openmrs.yml").exists():
                 compose += ["-f", "docker-compose.openmrs.yml"]
@@ -314,10 +318,15 @@ def main():
             result = subprocess.run(compose, cwd=ROOT)
             if result.returncode:
                 print("WARNING: .env was saved, but sync-agent recreation failed.")
+                print("The saved settings will load the next time the sync-agent is started/recreated.")
                 return result.returncode
-            print("Only sync-agent was recreated; OpenMRS and MySQL were not restarted.")
+            print("Only sync-agent was force-recreated; OpenMRS and MySQL were not restarted.")
+        elif apply_choice == "2":
+            print("Deferred. The running sync-agent keeps its current environment.")
+            print("The saved settings will load the next time the sync-agent is started/recreated.")
         else:
-            print("Not restarted. Recreate only sync-agent later to load the saved settings.")
+            print("Invalid selection. .env was saved, but no container was restarted.")
+            print("The saved settings will load the next time the sync-agent is started/recreated.")
 
         print("\nSetup complete. FHIR polling and clinical destination writes remain disabled.")
         print("Do not enable polling until synthetic-data-only extraction is enforced or the source contains only synthetic records.")
