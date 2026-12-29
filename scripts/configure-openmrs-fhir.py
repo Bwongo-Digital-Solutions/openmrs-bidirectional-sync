@@ -224,7 +224,7 @@ def provision_account(container, rest_base):
             "username": username,
             "password": password,
             "systemId": "FHIR-SYNC-" + os.urandom(8).hex(),
-            "person": {"names": [{"givenName": given, "familyName": family}], "gender": "U"},
+            "person": {"names": [{"givenName": given, "familyName": family}], "gender": "O"},
             "roles": [{"uuid": role_uuid}],
         }
         status, created_user = docker_request(
