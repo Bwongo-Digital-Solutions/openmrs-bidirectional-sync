@@ -5,6 +5,7 @@ import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.model.SyncEvent;
 import org.bwongo.openmrs.sync.service.PeerAuthenticationService;
 import org.bwongo.openmrs.sync.service.SyncStore;
+import org.bwongo.openmrs.sync.service.DeliveryQueue;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
@@ -13,12 +14,14 @@ import java.util.*;
 @RequestMapping("/api/v1")
 public class SyncController {
     private final SyncStore store;
+    private final DeliveryQueue deliveryQueue;
     private final SyncProperties props;
     private final PeerAuthenticationService peerAuthentication;
 
-    public SyncController(SyncStore store, SyncProperties props,
+    public SyncController(SyncStore store, DeliveryQueue deliveryQueue, SyncProperties props,
                           PeerAuthenticationService peerAuthentication) {
         this.store = store;
+        this.deliveryQueue = deliveryQueue;
         this.props = props;
         this.peerAuthentication = peerAuthentication;
     }
@@ -96,12 +99,12 @@ public class SyncController {
             @PathVariable String eventId, @PathVariable String peerSiteId,
             @RequestBody(required = false) DeliveryReplayRequest request) {
         String reason = request == null ? null : request.reason();
-        if (store.replayDeadDelivery(eventId, peerSiteId, reason)) {
+        if (deliveryQueue.replayDeadDelivery(eventId, peerSiteId, reason)) {
             return ResponseEntity.accepted().body(Map.of(
                     "eventId", eventId, "peerSiteId", peerSiteId, "status", "PENDING",
                     "message", "Dead outbound delivery queued for replay"));
         }
-        Optional<String> status = store.deliveryStatus(eventId, peerSiteId);
+        Optional<String> status = deliveryQueue.deliveryStatus(eventId, peerSiteId);
         if (status.isEmpty()) return ResponseEntity.notFound().build();
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                 "eventId", eventId, "peerSiteId", peerSiteId, "status", status.get(),
