@@ -41,10 +41,25 @@ public class ConnectorRegistryService {
         return new Registration(id, type, name, true, token);
     }
 
+    /**
+     * Authenticate a connector without constraining its registered type.
+     * Used by generic ingestion endpoints that accept multiple connector kinds.
+     */
     public boolean authenticate(String id, String suppliedToken) {
+        return authenticate(id, suppliedToken, null);
+    }
+
+    /**
+     * Authenticate only when the connector is enabled, its token is valid,
+     * and (when supplied) its registered type matches the expected type.
+     */
+    public boolean authenticate(String id, String suppliedToken, String expectedType) {
         if (suppliedToken == null || suppliedToken.isBlank()) return false;
-        List<Map<String,Object>> rows = db.queryForList(
-                "SELECT token_salt,token_hash,token_iterations FROM sync_connector WHERE connector_id=? AND enabled=TRUE", id);
+        String sql = "SELECT token_salt,token_hash,token_iterations FROM sync_connector WHERE connector_id=? AND enabled=TRUE"
+                + (expectedType == null ? "" : " AND connector_type=?");
+        List<Map<String,Object>> rows = expectedType == null
+                ? db.queryForList(sql, id)
+                : db.queryForList(sql, id, expectedType);
         if (rows.isEmpty()) return false;
         Map<String,Object> row = rows.get(0);
         byte[] salt = HexFormat.of().parseHex((String) row.get("token_salt"));
