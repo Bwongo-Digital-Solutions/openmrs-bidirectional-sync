@@ -46,6 +46,7 @@ sync:
   openmrs-fhir-connector-token: ${SYNC_OPENMRS_FHIR_CONNECTOR_TOKEN:}
   openmrs-fhir-base-url: ${SYNC_OPENMRS_FHIR_BASE_URL:}
   openmrs-fhir-resources: ${SYNC_OPENMRS_FHIR_RESOURCES:Patient,Encounter,Observation}
+  openmrs-fhir-patient-uuids: ${SYNC_OPENMRS_FHIR_PATIENT_UUIDS:}
   openmrs-fhir-username: ${SYNC_OPENMRS_FHIR_USERNAME:}
   openmrs-fhir-password: ${SYNC_OPENMRS_FHIR_PASSWORD:}
   openmrs-fhir-poll-interval-ms: ${SYNC_OPENMRS_FHIR_POLL_INTERVAL_MS:30000}
