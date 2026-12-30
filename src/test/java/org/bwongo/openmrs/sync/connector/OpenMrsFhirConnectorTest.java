@@ -298,4 +298,99 @@ class OpenMrsFhirConnectorTest {
         verifyNoInteractions(store);
     }
 
+
+    @Test
+    void refusesToPollWhenPatientUuidAllowlistIsEmpty() {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirPatientUuids("");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, RestClient.builder())
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("refusing unrestricted FHIR extraction");
+        verifyNoInteractions(checkpoints, store);
+    }
+
+    @Test
+    void refusesUnsupportedResourceTypesUnderPatientAllowlist() {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirResources("Condition");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, RestClient.builder())
+                .pollResource("Condition", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("supports only Patient, Encounter and Observation");
+        verifyNoInteractions(checkpoints, store);
+    }
+
+    @Test
+    void queriesEncounterAndObservationByAllowlistedPatientUuid() throws Exception {
+        SyncProperties properties = properties();
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String uuid = "11111111-1111-4111-8111-111111111111";
+        for (String resource : java.util.List.of("Encounter", "Observation")) {
+            server.expect(requestTo(org.hamcrest.Matchers.allOf(
+                    org.hamcrest.Matchers.containsString("/" + resource + "?"),
+                    org.hamcrest.Matchers.containsString("patient=" + uuid))))
+                    .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                            MediaType.parseMediaType("application/fhir+json")));
+        }
+
+        var connector = connector(properties, registry, checkpoints, store, builder);
+        connector.pollResource("Encounter", URI.create(properties.getOpenmrsFhirBaseUrl()));
+        connector.pollResource("Observation", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+    }
+
+    @Test
+    void rejectsEncounterOutsideConfiguredPatientEvenIfServerReturnsIt() throws Exception {
+        SyncProperties properties = properties();
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/Encounter?")))
+                .andRespond(withSuccess("""
+                    {"resourceType":"Bundle","type":"searchset","entry":[
+                      {"resource":{"resourceType":"Encounter","id":"enc-1",
+                       "meta":{"lastUpdated":"2026-12-29T10:00:00Z"},
+                       "subject":{"reference":"Patient/22222222-2222-4222-8222-222222222222"}}}]}
+                    """, MediaType.parseMediaType("application/fhir+json")));
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, builder)
+                .pollResource("Encounter", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("outside configured patient UUID allowlist");
+        server.verify();
+        verifyNoInteractions(store);
+        verify(checkpoints, never()).advance(eq("openmrs-fhir"), eq("Encounter"), any(Instant.class));
+    }
+
+    @Test
+    void rejectsInvalidPatientUuidBeforeAnyFhirRequest() {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirPatientUuids("not-a-uuid");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, RestClient.builder())
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid OpenMRS patient UUID");
+        verifyNoInteractions(checkpoints, store);
+    }
+
 }
