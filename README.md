@@ -80,7 +80,7 @@ Peer registration is future-only by default. Historical outbox delivery requires
 
 ## Interactive OpenMRS FHIR credential setup
 
-Use `./scripts/configure-openmrs-fhir.sh` on each OpenMRS host to create a dedicated read-only OpenMRS service account and role through the REST API (or validate an existing account), test Patient/Encounter/Observation access from the sync-agent network, and safely save credentials to the local `.env`. The shell entry point invokes the Python provisioning helper and keeps FHIR polling and REST apply disabled. See [Interactive FHIR service-account setup](docs/INTERACTIVE_FHIR_SETUP.md).
+Use `./scripts/configure-openmrs-fhir.sh` on each OpenMRS host to create a dedicated read-only OpenMRS service account and role through the REST API (or validate an existing account), test access from the sync-agent network, and safely save credentials to the local `.env`. The shell entry point invokes the Python provisioning helper and keeps FHIR polling and REST apply disabled. See [Interactive FHIR service-account setup](docs/INTERACTIVE_FHIR_SETUP.md).\n\nConfigure the comma-separated FHIR resource types with `SYNC_OPENMRS_FHIR_RESOURCES` (default: `Patient,Encounter,Observation`). Each configured resource has an independent durable checkpoint. Only configure resource types advertised by the target installation's FHIR R4 CapabilityStatement; support depends on the installed OpenMRS FHIR2 module and supporting modules. Invalid resource path segments are rejected, and an unsupported resource reported by the FHIR server will fail that resource's poll without advancing its checkpoint.
 
 ## Optional OpenMRS Atomfeed source connector
 

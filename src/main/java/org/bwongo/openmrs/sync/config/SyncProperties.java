@@ -15,6 +15,7 @@ public class SyncProperties {
     private long openmrsAtomfeedPollIntervalMs = 15000;
     private String openmrsFhirConnectorId = "openmrs-fhir", openmrsFhirConnectorToken;
     private String openmrsFhirBaseUrl, openmrsFhirUsername, openmrsFhirPassword;
+    private String openmrsFhirResources = "Patient,Encounter,Observation";
     private long openmrsFhirPollIntervalMs = 30000, openmrsFhirOverlapSeconds = 120, openmrsFhirSafetyLagSeconds = 30;
     private int openmrsFhirPageSize = 100, openmrsFhirInitialLookbackDays = 30;
     private String openmrsRestBaseUrl, openmrsRestUsername, openmrsRestPassword;
@@ -43,6 +44,7 @@ public class SyncProperties {
     public String getOpenmrsFhirBaseUrl() { return openmrsFhirBaseUrl; } public void setOpenmrsFhirBaseUrl(String v) { openmrsFhirBaseUrl=v; }
     public String getOpenmrsFhirUsername() { return openmrsFhirUsername; } public void setOpenmrsFhirUsername(String v) { openmrsFhirUsername=v; }
     public String getOpenmrsFhirPassword() { return openmrsFhirPassword; } public void setOpenmrsFhirPassword(String v) { openmrsFhirPassword=v; }
+    public String getOpenmrsFhirResources() { return openmrsFhirResources; } public void setOpenmrsFhirResources(String v) { openmrsFhirResources=v; }
     public long getOpenmrsFhirPollIntervalMs() { return openmrsFhirPollIntervalMs; } public void setOpenmrsFhirPollIntervalMs(long v) { openmrsFhirPollIntervalMs=v; }
     public int getOpenmrsFhirPageSize() { return openmrsFhirPageSize; } public void setOpenmrsFhirPageSize(int v) { openmrsFhirPageSize=v; }
     public int getOpenmrsFhirInitialLookbackDays() { return openmrsFhirInitialLookbackDays; } public void setOpenmrsFhirInitialLookbackDays(int v) { openmrsFhirInitialLookbackDays=v; }
