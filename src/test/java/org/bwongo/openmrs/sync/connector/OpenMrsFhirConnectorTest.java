@@ -393,4 +393,50 @@ class OpenMrsFhirConnectorTest {
         verifyNoInteractions(checkpoints, store);
     }
 
+
+    @Test
+    void queriesPatientByExactAllowlistedUuid() throws Exception {
+        SyncProperties properties = properties();
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.allOf(
+                org.hamcrest.Matchers.containsString("/Patient?"),
+                org.hamcrest.Matchers.containsString("_id=11111111-1111-4111-8111-111111111111"))))
+                .andRespond(withSuccess(patientBundle(patientEntry()),
+                        MediaType.parseMediaType("application/fhir+json")));
+
+        connector(properties, registry, checkpoints, store, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+        verify(store).enqueue(any());
+    }
+
+    @Test
+    void checkpointWaitsUntilEveryAllowlistedPatientQueryCompletes() throws Exception {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirPatientUuids(
+                "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222");
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("_id=11111111-1111-4111-8111-111111111111")))
+                .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                        MediaType.parseMediaType("application/fhir+json")));
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("_id=22222222-2222-4222-8222-222222222222")))
+                .andRespond(withSuccess("{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                        MediaType.parseMediaType("application/fhir+json")));
+
+        connector(properties, registry, checkpoints, store, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
+    }
+
 }
