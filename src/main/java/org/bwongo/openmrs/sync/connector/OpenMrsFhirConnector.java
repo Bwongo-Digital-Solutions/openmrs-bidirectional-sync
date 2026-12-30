@@ -84,39 +84,82 @@ public class OpenMrsFhirConnector implements SourceConnector {
 
 
     /**
-     * Comma-separated FHIR resource types. Validate each path segment before
-     * constructing a request; preserve configured order and remove duplicates.
+     * Only the three currently supported patient-scoped resources may be
+     * extracted under the synthetic-patient allowlist.
      */
     private List<String> configuredResourceTypes() {
         String configured = properties.getOpenmrsFhirResources();
         if (configured == null || configured.isBlank()) {
-            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one FHIR resource type");
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one supported resource type");
         }
         LinkedHashSet<String> resources = new LinkedHashSet<>();
         for (String item : configured.split(",")) {
             String resource = item.trim();
-            if (!resource.matches("[A-Z][A-Za-z0-9]*")) {
-                throw new IllegalArgumentException("Invalid FHIR resource type in SYNC_OPENMRS_FHIR_RESOURCES: " + item);
+            if (!Set.of("Patient", "Encounter", "Observation").contains(resource)) {
+                throw new IllegalArgumentException("FHIR synthetic-patient allowlisting currently supports only Patient, Encounter and Observation; rejected: " + item);
             }
             resources.add(resource);
         }
         if (resources.isEmpty()) {
-            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one FHIR resource type");
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one supported resource type");
         }
         return List.copyOf(resources);
+    }
+
+    /**
+     * Explicit source-side UUID allowlist. Empty, malformed or oversized
+     * lists fail closed; there is deliberately no unrestricted mode.
+     */
+    private List<String> configuredPatientUuids() {
+        String configured = properties.getOpenmrsFhirPatientUuids();
+        if (configured == null || configured.isBlank()) {
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_PATIENT_UUIDS is empty; refusing unrestricted FHIR extraction");
+        }
+        LinkedHashSet<String> uuids = new LinkedHashSet<>();
+        for (String item : configured.split(",")) {
+            String uuid = item.trim().toLowerCase(Locale.ROOT);
+            if (!uuid.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) {
+                throw new IllegalArgumentException("Invalid OpenMRS patient UUID in SYNC_OPENMRS_FHIR_PATIENT_UUIDS: " + item);
+            }
+            uuids.add(uuid);
+            if (uuids.size() > 100) {
+                throw new IllegalArgumentException("SYNC_OPENMRS_FHIR_PATIENT_UUIDS may contain at most 100 UUIDs");
+            }
+        }
+        if (uuids.isEmpty()) {
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_PATIENT_UUIDS is empty; refusing unrestricted FHIR extraction");
+        }
+        return List.copyOf(uuids);
     }
 
     void pollResource(String resourceType, URI base) throws Exception {
         if (!configuredResourceTypes().contains(resourceType)) {
             throw new IllegalArgumentException("OpenMRS FHIR resource is not enabled in configuration: " + resourceType);
         }
+        List<String> patientUuids = configuredPatientUuids();
         Instant cycleStarted = Instant.now();
         Instant previous = checkpoints.get(connectorId(), resourceType);
         Instant initial = cycleStarted.minus(Duration.ofDays(properties.getOpenmrsFhirInitialLookbackDays()));
         Instant lowerBound = (previous == null ? initial : previous)
                 .minus(Duration.ofSeconds(properties.getOpenmrsFhirOverlapSeconds()));
 
-        URI page = searchUri(base, resourceType, lowerBound);
+        // Each UUID is queried separately. A resource checkpoint advances only
+        // after every allowlisted patient's complete pagination chain succeeds.
+        for (String patientUuid : patientUuids) {
+            pollPatientScope(resourceType, patientUuid, base, lowerBound);
+        }
+
+        Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenmrsFhirSafetyLagSeconds()));
+        if (previous == null || watermark.isAfter(previous)) {
+            checkpoints.advance(connectorId(), resourceType, watermark);
+        }
+        log.info("Completed allowlisted FHIR {} extraction for {} patient(s) through {}",
+                resourceType, patientUuids.size(), watermark);
+    }
+
+    private void pollPatientScope(String resourceType, String patientUuid, URI base,
+            Instant lowerBound) throws Exception {
+        URI page = searchUri(base, resourceType, patientUuid, lowerBound);
         Set<String> visitedPages = new HashSet<>();
         int pageCount = 0;
         while (page != null) {
@@ -168,17 +211,27 @@ public class OpenMrsFhirConnector implements SourceConnector {
                     }
                     @SuppressWarnings("unchecked")
                     Map<String,Object> typedResource = (Map<String,Object>) resource;
+                    if (!belongsToPatient(resourceType, typedResource, patientUuid)) {
+                        throw new IllegalStateException("FHIR " + resourceType + " result is outside configured patient UUID allowlist");
+                    }
                     enqueueResource(resourceType, typedResource);
                 }
             }
             page = nextPage(bundle, base);
         }
+    }
 
-        Instant watermark = cycleStarted.minus(Duration.ofSeconds(properties.getOpenmrsFhirSafetyLagSeconds()));
-        if (previous == null || watermark.isAfter(previous)) {
-            checkpoints.advance(connectorId(), resourceType, watermark);
+    private boolean belongsToPatient(String resourceType, Map<String,Object> resource, String patientUuid) {
+        if ("Patient".equals(resourceType)) {
+            return patientUuid.equalsIgnoreCase(Objects.toString(resource.get("id"), ""));
         }
-        log.info("Completed FHIR {} extraction cycle through {}", resourceType, watermark);
+        Object rawSubject = resource.get("subject");
+        if (!(rawSubject instanceof Map<?,?> subject)) return false;
+        Object rawReference = subject.get("reference");
+        if (rawReference == null) return false;
+        String reference = rawReference.toString();
+        return reference.matches("(?i)(?:.*/)?Patient/" + java.util.regex.Pattern.quote(patientUuid)
+                + "(?:/_history/[^/]+)?");
     }
 
     private void enqueueResource(String resourceType, Map<String,Object> resource) {
@@ -221,10 +274,15 @@ public class OpenMrsFhirConnector implements SourceConnector {
         }
     }
 
-    private URI searchUri(URI base, String resourceType, Instant lowerBound) {
-        return UriComponentsBuilder.fromUri(base)
-                .pathSegment(resourceType)
-                .queryParam("_lastUpdated", "ge" + lowerBound.toString())
+    private URI searchUri(URI base, String resourceType, String patientUuid, Instant lowerBound) {
+        UriComponentsBuilder query = UriComponentsBuilder.fromUri(base)
+                .pathSegment(resourceType);
+        if ("Patient".equals(resourceType)) {
+            query.queryParam("_id", patientUuid);
+        } else {
+            query.queryParam("patient", patientUuid);
+        }
+        return query.queryParam("_lastUpdated", "ge" + lowerBound.toString())
                 .queryParam("_count", properties.getOpenmrsFhirPageSize())
                 .queryParam("_sort", "_lastUpdated")
                 .build().encode().toUri();
