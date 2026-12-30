@@ -30,6 +30,7 @@ class OpenMrsFhirConnectorTest {
         p.setOpenmrsFhirUsername("admin");
         p.setOpenmrsFhirPassword("test-password");
         p.setOpenmrsFhirPageSize(100);
+        p.setOpenmrsFhirPatientUuids("11111111-1111-4111-8111-111111111111");
         return p;
     }
 
@@ -53,7 +54,7 @@ class OpenMrsFhirConnectorTest {
 
     private String patientEntry() {
         return """
-            {"resource":{"resourceType":"Patient","id":"patient-uuid",
+            {"resource":{"resourceType":"Patient","id":"11111111-1111-4111-8111-111111111111",
               "meta":{"versionId":"7","lastUpdated":"2026-12-29T10:00:00Z"},"active":true}}
             """;
     }
@@ -77,7 +78,7 @@ class OpenMrsFhirConnectorTest {
         verify(store).enqueue(captor.capture());
         assertThat(captor.getValue().originSiteId()).isEqualTo("site-a");
         assertThat(captor.getValue().resourceType()).isEqualTo("Patient");
-        assertThat(captor.getValue().resourceUuid()).isEqualTo("patient-uuid");
+        assertThat(captor.getValue().resourceUuid()).isEqualTo("11111111-1111-4111-8111-111111111111");
         assertThat(captor.getValue().baseVersion()).isEqualTo("7");
         verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
         verify(checkpoints, never()).advance(eq("openmrs-fhir"), eq("Encounter"), any(Instant.class));
