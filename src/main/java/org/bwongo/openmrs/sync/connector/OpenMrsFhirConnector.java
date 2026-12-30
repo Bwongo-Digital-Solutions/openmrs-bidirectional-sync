@@ -30,7 +30,6 @@ import java.util.*;
 @Component
 public class OpenMrsFhirConnector implements SourceConnector {
     private static final Logger log = LoggerFactory.getLogger(OpenMrsFhirConnector.class);
-    private static final List<String> RESOURCE_TYPES = List.of("Patient", "Encounter", "Observation");
     private static final int MAX_PAGES_PER_RESOURCE = 500;
     private final SyncProperties properties;
     private final ConnectorRegistryService registry;
@@ -71,7 +70,7 @@ public class OpenMrsFhirConnector implements SourceConnector {
         }
         try {
             URI base = fhirBase(baseUrl);
-            for (String resourceType : RESOURCE_TYPES) {
+            for (String resourceType : configuredResourceTypes()) {
                 try {
                     pollResource(resourceType, base);
                 } catch (Exception e) {
@@ -83,9 +82,33 @@ public class OpenMrsFhirConnector implements SourceConnector {
         }
     }
 
+
+    /**
+     * Comma-separated FHIR resource types. Validate each path segment before
+     * constructing a request; preserve configured order and remove duplicates.
+     */
+    private List<String> configuredResourceTypes() {
+        String configured = properties.getOpenmrsFhirResources();
+        if (configured == null || configured.isBlank()) {
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one FHIR resource type");
+        }
+        LinkedHashSet<String> resources = new LinkedHashSet<>();
+        for (String item : configured.split(",")) {
+            String resource = item.trim();
+            if (!resource.matches("[A-Z][A-Za-z0-9]*")) {
+                throw new IllegalArgumentException("Invalid FHIR resource type in SYNC_OPENMRS_FHIR_RESOURCES: " + item);
+            }
+            resources.add(resource);
+        }
+        if (resources.isEmpty()) {
+            throw new IllegalStateException("SYNC_OPENMRS_FHIR_RESOURCES must contain at least one FHIR resource type");
+        }
+        return List.copyOf(resources);
+    }
+
     void pollResource(String resourceType, URI base) throws Exception {
-        if (!RESOURCE_TYPES.contains(resourceType)) {
-            throw new IllegalArgumentException("Unsupported OpenMRS FHIR resource type: " + resourceType);
+        if (!configuredResourceTypes().contains(resourceType)) {
+            throw new IllegalArgumentException("OpenMRS FHIR resource is not enabled in configuration: " + resourceType);
         }
         Instant cycleStarted = Instant.now();
         Instant previous = checkpoints.get(connectorId(), resourceType);
