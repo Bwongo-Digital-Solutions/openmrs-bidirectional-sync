@@ -30,10 +30,21 @@ class FhirBundleDeliveryWorkerTest {
         properties = new SyncProperties();
         properties.setSiteId("relay-site");
         properties.setMaxAttempts(12);
+        properties.setOpenmrsFhirBundleTransferEnabled(true);
 
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         worker = new FhirBundleDeliveryWorker(queue, builder, new ObjectMapper(), properties);
+    }
+
+    @Test
+    void doesNotClaimOrSendBundlesWhenTransportIsDisabled() {
+        properties.setOpenmrsFhirBundleTransferEnabled(false);
+
+        worker.deliverPendingBundles();
+
+        verifyNoInteractions(queue);
+        server.verify();
     }
 
     @Test

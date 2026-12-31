@@ -33,6 +33,7 @@ public class FhirBundleDeliveryWorker {
 
     @Scheduled(fixedDelayString = "${sync.delivery-interval-ms:5000}")
     public void deliverPendingBundles() {
+        if (!properties.isOpenmrsFhirBundleTransferEnabled()) return;
         List<FhirBundleDeliveryQueue.BundleDeliveryTask> tasks = queue.claimBatch(50);
         if (!tasks.isEmpty()) log.info("Claimed {} outbound FHIR Bundle delivery task(s)", tasks.size());
         for (FhirBundleDeliveryQueue.BundleDeliveryTask task : tasks) {

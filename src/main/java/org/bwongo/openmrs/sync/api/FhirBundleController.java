@@ -1,5 +1,6 @@
 package org.bwongo.openmrs.sync.api;
 
+import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.service.FhirBundleStore;
 import org.bwongo.openmrs.sync.service.PeerAuthenticationService;
 import org.springframework.http.HttpHeaders;
@@ -22,10 +23,13 @@ import java.util.Map;
 public class FhirBundleController {
     private final FhirBundleStore bundles;
     private final PeerAuthenticationService peerAuthentication;
+    private final SyncProperties properties;
 
-    public FhirBundleController(FhirBundleStore bundles, PeerAuthenticationService peerAuthentication) {
+    public FhirBundleController(FhirBundleStore bundles, PeerAuthenticationService peerAuthentication,
+                                SyncProperties properties) {
         this.bundles = bundles;
         this.peerAuthentication = peerAuthentication;
+        this.properties = properties;
     }
 
     @PostMapping(
@@ -44,6 +48,10 @@ public class FhirBundleController {
             @RequestHeader("X-Content-SHA256") String checksum,
             @RequestBody byte[] payload) {
 
+        if (!properties.isOpenmrsFhirBundleTransferEnabled()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "FHIR Bundle transport is disabled on this site"));
+        }
         if (!peerAuthentication.authenticate(senderSiteId, authorization)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "invalid or disabled immediate peer credentials"));
