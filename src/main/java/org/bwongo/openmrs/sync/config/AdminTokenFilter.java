@@ -20,13 +20,15 @@ public class AdminTokenFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         boolean peerDelivery = "POST".equalsIgnoreCase(request.getMethod())
                 && path.matches(".*/api/v1/peers/[^/]+/events");
+        boolean peerBundle = "POST".equalsIgnoreCase(request.getMethod())
+                && path.matches(".*/api/v1/peers/[^/]+/bundles");
         boolean connectorIngestion = "POST".equalsIgnoreCase(request.getMethod())
                 && (path.matches(".*/api/v1/connectors/[^/]+/events")
                 || path.equals("/api/v1/adapters/openmrs/events"));
         boolean publicDashboardAsset = "GET".equalsIgnoreCase(request.getMethod())
                 && (path.equals("/") || path.equals("/index.html") || path.equals("/favicon.ico")
                 || path.startsWith("/static/"));
-        return publicDashboardAsset || path.startsWith("/actuator/health") || peerDelivery || connectorIngestion;
+        return publicDashboardAsset || path.startsWith("/actuator/health") || peerDelivery || peerBundle || connectorIngestion;
     }
 
     @Override
