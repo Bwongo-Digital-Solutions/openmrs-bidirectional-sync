@@ -20,6 +20,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "MYSQL_TEST_URL", matches = ".+")
@@ -38,6 +39,7 @@ class MySqlPersistenceIntegrationTest {
     @Autowired SyncProperties properties;
     @Autowired JdbcTemplate db;
     @Autowired org.bwongo.openmrs.sync.service.FhirBundleStore bundleStore;
+    @Autowired org.bwongo.openmrs.sync.service.FhirBundleDeliveryQueue bundleDeliveryQueue;
 
     @Test
     void flywaySchemaValidatesAgainstHibernateAndPersistsPeer() {
@@ -75,6 +77,10 @@ class MySqlPersistenceIntegrationTest {
                     "patient-" + id, "UPSERT", null, Map.of("uuid", "patient-" + id), List.of());
 
             assertThat(store.receive(event)).isTrue();
+            // The shared integration database may contain pending rows from other tests.
+            // Make this test's row the oldest so claimInboxWork deterministically claims it.
+            db.update("UPDATE sync_inbox SET received_at=DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 1 DAY) WHERE event_id=?",
+                    id.toString());
             var claimed = store.claimInboxWork().orElseThrow();
             assertThat(claimed.eventId()).isEqualTo(id.toString());
             assertThat(claimed.attempts()).isEqualTo(1);
@@ -328,7 +334,9 @@ class MySqlPersistenceIntegrationTest {
         store.addPeer(destination, "https://bundle-destination.example.org",
                 "bundle-destination-shared-token-is-long-enough", false);
 
-        byte[] payload = new byte[] { 0x7b, (byte) 0xff, 0x00, 0x7d };
+        byte[] payload = """
+                { "resourceType" : "Bundle", "type" : "searchset" }
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         String checksum = java.util.HexFormat.of().formatHex(
                 java.security.MessageDigest.getInstance("SHA-256").digest(payload));
         var metadata = new org.bwongo.openmrs.sync.service.FhirBundleStore.BundleMetadata(
@@ -365,6 +373,93 @@ class MySqlPersistenceIntegrationTest {
         assertThat(db.queryForObject(
                 "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=?",
                 Integer.class, id.toString())).isEqualTo(accepted.deliveriesCreated());
+    }
+
+
+
+    @Test
+    void bundleDeliveryQueueTracksEachPeerIndependently() throws Exception {
+        UUID id = UUID.randomUUID();
+        String suffix = id.toString();
+        String peerA = "bundle-queue-a-" + suffix;
+        String peerB = "bundle-queue-b-" + suffix;
+        store.addPeer(peerA, "https://bundle-queue-a.example.org",
+                "bundle-queue-a-shared-token-is-long-enough", true);
+        store.addPeer(peerB, "https://bundle-queue-b.example.org",
+                "bundle-queue-b-shared-token-is-long-enough", true);
+
+        byte[] payload = """
+                { "resourceType" : "Bundle", "type" : "searchset" }
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String checksum = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+        db.update("""
+                INSERT INTO sync_bundle_outbox
+                    (bundle_id, origin_site_id, connector_id, resource_type, patient_uuid,
+                     page_sequence, payload, payload_sha256, visited_sites)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+                """,
+                id.toString(), properties.getSiteId(), "it-fhir-queue", "Patient",
+                "11111111-1111-4111-8111-111111111111", 1, payload, checksum,
+                "[\"" + properties.getSiteId() + "\"]");
+        db.update("""
+                INSERT INTO sync_bundle_delivery (bundle_id, peer_site_id) VALUES (?, ?), (?, ?)
+                """, id.toString(), peerA, id.toString(), peerB);
+
+        var claimed = bundleDeliveryQueue.claimBatch(100).stream()
+                .filter(task -> task.bundleId().equals(id.toString())).toList();
+        assertThat(claimed).extracting(
+                org.bwongo.openmrs.sync.service.FhirBundleDeliveryQueue.BundleDeliveryTask::peerSiteId)
+                .containsExactlyInAnyOrder(peerA, peerB);
+        assertThat(claimed).allSatisfy(task -> assertThat(task.payload()).containsExactly(payload));
+
+        var delivered = claimed.stream().filter(task -> task.peerSiteId().equals(peerA)).findFirst().orElseThrow();
+        var failed = claimed.stream().filter(task -> task.peerSiteId().equals(peerB)).findFirst().orElseThrow();
+        bundleDeliveryQueue.delivered(delivered);
+        bundleDeliveryQueue.failed(failed, "peer B unavailable", 1);
+
+        assertThat(bundleDeliveryQueue.deliveryStatus(id.toString(), peerA)).contains("DELIVERED");
+        assertThat(bundleDeliveryQueue.deliveryStatus(id.toString(), peerB)).contains("DEAD");
+    }
+
+
+
+    @Test
+    void rejectsBundleChecksumMismatchAndAlreadyVisitedLocalSite() throws Exception {
+        UUID id = UUID.randomUUID();
+        String suffix = id.toString();
+        String origin = "bundle-integrity-origin-" + suffix;
+        String sender = "bundle-integrity-sender-" + suffix;
+        store.addPeer(sender, "https://bundle-integrity-sender.example.org",
+                "bundle-integrity-sender-token-is-long-enough", false);
+
+        byte[] payload = """
+                { "resourceType" : "Bundle", "type" : "searchset" }
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String checksum = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+        var wrongChecksum = new org.bwongo.openmrs.sync.service.FhirBundleStore.BundleMetadata(
+                id.toString(), origin, "it-fhir", "Patient",
+                "11111111-1111-4111-8111-111111111111", 1, "0".repeat(64),
+                List.of(origin, sender));
+
+        assertThatThrownBy(() -> bundleStore.receive(sender, wrongChecksum, payload))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("checksum mismatch");
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_inbox WHERE bundle_id=?",
+                Integer.class, id.toString())).isZero();
+
+        var loopingRoute = new org.bwongo.openmrs.sync.service.FhirBundleStore.BundleMetadata(
+                id.toString(), origin, "it-fhir", "Patient",
+                "11111111-1111-4111-8111-111111111111", 1, checksum,
+                List.of(origin, sender, properties.getSiteId()));
+        assertThatThrownBy(() -> bundleStore.receive(sender, loopingRoute, payload))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("looping");
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_inbox WHERE bundle_id=?",
+                Integer.class, id.toString())).isZero();
     }
 
 }

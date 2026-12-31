@@ -473,4 +473,70 @@ class OpenMrsFhirConnectorTest {
         verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
     }
 
+
+
+    @Test
+    void doesNotAdvanceCheckpointWhenRawBundlePageCannotBePersisted() throws Exception {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirBundleTransferEnabled(true);
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        FhirBundleStore bundleStore = mock(FhirBundleStore.class);
+        when(bundleStore.enqueue(anyString(), anyString(), anyString(), anyInt(), any(byte[].class)))
+                .thenThrow(new IllegalStateException("bundle database unavailable"));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = server(builder, patientBundle(patientEntry()));
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, bundleStore, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("bundle database unavailable");
+
+        server.verify();
+        verify(store).enqueue(any());
+        verify(bundleStore).enqueue(eq("openmrs-fhir"), eq("Patient"),
+                eq("11111111-1111-4111-8111-111111111111"), eq(1), any(byte[].class));
+        verify(checkpoints, never()).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
+    }
+
+
+
+    @Test
+    void persistsEachPaginationPageSeparatelyAndWaitsForTheLastPageBeforeCheckpoint() throws Exception {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirBundleTransferEnabled(true);
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        FhirBundleStore bundleStore = mock(FhirBundleStore.class);
+        when(bundleStore.enqueue(anyString(), anyString(), anyString(), anyInt(), any(byte[].class)))
+                .thenReturn(new FhirBundleStore.BundleReceipt("first-page", "a".repeat(64), true, 1))
+                .thenThrow(new IllegalStateException("second page persistence failed"));
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/Patient?")))
+                .andRespond(withSuccess("""
+                        {"resourceType":"Bundle","type":"searchset","entry":[],
+                         "link":[{"relation":"next","url":"https://emr.example.org/openmrs/ws/fhir2/R4/Patient?_page=2"}]}
+                        """, MediaType.parseMediaType("application/fhir+json")));
+        server.expect(requestTo("https://emr.example.org/openmrs/ws/fhir2/R4/Patient?_page=2"))
+                .andRespond(withSuccess(
+                        "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[]}",
+                        MediaType.parseMediaType("application/fhir+json")));
+
+        assertThatThrownBy(() -> connector(properties, registry, checkpoints, store, bundleStore, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("second page persistence failed");
+
+        server.verify();
+        var sequenceCaptor = org.mockito.ArgumentCaptor.forClass(Integer.class);
+        verify(bundleStore, times(2)).enqueue(eq("openmrs-fhir"), eq("Patient"),
+                eq("11111111-1111-4111-8111-111111111111"), sequenceCaptor.capture(), any(byte[].class));
+        assertThat(sequenceCaptor.getAllValues()).containsExactly(1, 2);
+        verify(checkpoints, never()).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
+    }
+
 }

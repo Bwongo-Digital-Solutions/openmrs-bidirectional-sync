@@ -51,6 +51,9 @@ public class FhirBundleStore {
         validate(connectorId, resourceType, patientUuid, pageSequence, payload);
 
         String originSiteId = properties.getSiteId();
+        if (originSiteId == null || !originSiteId.matches("[a-z0-9][a-z0-9._-]{0,127}")) {
+            throw new IllegalStateException("SYNC_SITE_ID must be a valid site identifier");
+        }
         String checksum = sha256(payload);
         String identity = originSiteId + "|" + connectorId + "|" + resourceType + "|"
                 + patientUuid + "|" + checksum;
@@ -108,10 +111,14 @@ public class FhirBundleStore {
         if (metadata == null) throw new IllegalArgumentException("Bundle metadata is required");
         validate(metadata.connectorId(), metadata.resourceType(), metadata.patientUuid(),
                 metadata.pageSequence(), payload);
+        if (metadata.bundleId() == null || !metadata.bundleId().matches(
+                "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) {
+            throw new IllegalArgumentException("Invalid FHIR Bundle ID");
+        }
         try {
             UUID.fromString(metadata.bundleId());
-        } catch (Exception invalidId) {
-            throw new IllegalArgumentException("Invalid FHIR Bundle ID");
+        } catch (IllegalArgumentException invalidId) {
+            throw new IllegalArgumentException("Invalid FHIR Bundle ID", invalidId);
         }
         if (metadata.originSiteId() == null
                 || !metadata.originSiteId().matches("[a-z0-9][a-z0-9._-]{0,127}")) {
@@ -133,11 +140,12 @@ public class FhirBundleStore {
         }
 
         String actualChecksum = sha256(payload);
-        if (metadata.sha256() == null
+        if (metadata.sha256() == null || !metadata.sha256().matches("(?i)[0-9a-f]{64}")
                 || !MessageDigest.isEqual(actualChecksum.getBytes(StandardCharsets.US_ASCII),
-                    metadata.sha256().getBytes(StandardCharsets.US_ASCII))) {
+                    metadata.sha256().toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
             throw new IllegalArgumentException("FHIR Bundle SHA-256 checksum mismatch");
         }
+        validateSearchsetBundle(payload);
 
         String visitedJson = encodeVisited(visited);
         try {
@@ -175,6 +183,14 @@ public class FhirBundleStore {
                     metadata.resourceType(), metadata.patientUuid(), metadata.pageSequence(),
                     payload, actualChecksum, forwardedJson);
         } catch (DuplicateKeyException duplicateForward) {
+            var existing = db.queryForList(
+                    "SELECT origin_site_id, payload_sha256 FROM sync_bundle_outbox WHERE bundle_id=?",
+                    metadata.bundleId());
+            if (existing.isEmpty()
+                    || !metadata.originSiteId().equals(existing.get(0).get("origin_site_id"))
+                    || !actualChecksum.equals(existing.get(0).get("payload_sha256"))) {
+                throw new IllegalStateException("FHIR Bundle ID conflicts with an existing forwarding record");
+            }
             // A prior successful receive already created this forwarding record.
             return new BundleReceipt(metadata.bundleId(), actualChecksum, true, 0);
         }
@@ -213,8 +229,8 @@ public class FhirBundleStore {
 
     private void validate(String connectorId, String resourceType, String patientUuid,
                           int pageSequence, byte[] payload) {
-        if (connectorId == null || connectorId.isBlank() || connectorId.length() > 128) {
-            throw new IllegalArgumentException("FHIR Bundle connector ID must contain 1 to 128 characters");
+        if (connectorId == null || !connectorId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) {
+            throw new IllegalArgumentException("FHIR Bundle connector ID must be a valid identifier of at most 128 characters");
         }
         if (!SUPPORTED_RESOURCE_TYPES.contains(resourceType)) {
             throw new IllegalArgumentException("Unsupported FHIR Bundle resource type");
@@ -231,6 +247,19 @@ public class FhirBundleStore {
         }
         if (properties.getSiteId() == null || properties.getSiteId().isBlank()) {
             throw new IllegalStateException("SYNC_SITE_ID must be configured before storing FHIR Bundles");
+        }
+    }
+
+    private void validateSearchsetBundle(byte[] payload) {
+        try {
+            var bundle = json.readTree(payload);
+            if (bundle == null || !bundle.isObject()
+                    || !"Bundle".equals(bundle.path("resourceType").asText())
+                    || !"searchset".equals(bundle.path("type").asText())) {
+                throw new IllegalArgumentException("Received FHIR payload is not a searchset Bundle");
+            }
+        } catch (java.io.IOException invalidJson) {
+            throw new IllegalArgumentException("Received FHIR Bundle is not valid JSON", invalidJson);
         }
     }
 

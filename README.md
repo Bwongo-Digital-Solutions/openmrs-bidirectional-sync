@@ -37,6 +37,7 @@ The engine must never write directly to OpenMRS clinical tables. CDC may read th
 ```
 
 Each site can operate independently during network outages. Events are durably queued and delivered when connectivity returns.
+Every installation must use its own unique, stable `SYNC_SITE_ID`; the `site-a` value in `.env.example` is only a placeholder. A site may register any number of peers, and peers may relay Bundles across a multi-site network.
 
 ## Foundation in this repository
 
@@ -83,6 +84,17 @@ Peer registration is future-only by default. Historical outbox delivery requires
 Use `./scripts/configure-openmrs-fhir.sh` on each OpenMRS host to create a dedicated read-only OpenMRS service account and role through the REST API (or validate an existing account), test access from the sync-agent network, and safely save credentials to the local `.env`. The shell entry point invokes the Python provisioning helper and keeps FHIR polling and REST apply disabled. See [Interactive FHIR service-account setup](docs/INTERACTIVE_FHIR_SETUP.md).
 
 Configure comma-separated resource types with `SYNC_OPENMRS_FHIR_RESOURCES` (currently limited to `Patient,Encounter,Observation` for scoped extraction). **Before enabling polling, configure `SYNC_OPENMRS_FHIR_PATIENT_UUIDS` with one or more explicit source OpenMRS Patient UUIDs.** The value is a comma-separated allowlist, limited to 100 UUIDs. An empty or malformed allowlist fails closed; there is no unrestricted extraction mode. Patient searches use `_id`; Encounter and Observation searches use the FHIR `patient` search parameter, and returned resources are independently checked against the allowlisted patient reference before enqueue. Each resource type retains its own durable checkpoint, which advances only after all configured patient searches and pagination chains complete successfully. Use synthetic patient UUIDs only in staging. This allowlist is a source-extraction scope control, not a substitute for destination identity mapping, reference rewriting, authorization or a full clinical safety review.
+
+
+### Optional raw FHIR searchset Bundle transport
+
+Raw Bundle transport is an independent, experimental path alongside the existing individual-resource event pipeline. It is disabled by default; enable it with `SYNC_OPENMRS_FHIR_BUNDLE_TRANSFER_ENABLED=true` after the FHIR source connector has been configured and tested. It does not enable REST destination apply.
+
+When enabled, each FHIR search pagination response is stored as its own opaque Bundle page. The connector reads the HTTP response as bytes, parses a separate copy for validation, and persists the untouched response bytes in a `LONGBLOB` with a SHA-256 checksum. A page is deduplicated by its origin, connector, resource type, patient scope and payload checksum. The resource checkpoint advances only after every configured patient scope and all of its pages have been durably stored.
+
+The receiver is `POST /api/v1/peers/{senderSiteId}/bundles`. It authenticates the **immediate sender** using that peer's Bearer token, verifies the checksum and searchset Bundle type, and stores the original bytes without applying clinical resources. The original `originSiteId` remains separate from the authenticated sender. Routing metadata carries the visited-site list; a receiving site adds itself before forwarding and excludes visited peers, preventing routing loops in multi-peer networks.
+
+The request body is the original FHIR JSON bytes, not a JSON wrapper. Transport metadata is carried in these headers: `X-Sync-Bundle-Id`, `X-Sync-Origin-Site-Id`, `X-Sync-Connector-Id`, `X-Sync-Resource-Type`, `X-Sync-Patient-UUID`, `X-Sync-Page-Sequence`, `X-Sync-Visited-Sites` (comma-separated site IDs), and `X-Content-SHA256`. A searchset Bundle is treated as an opaque transport document; it is never submitted to OpenMRS as a FHIR transaction Bundle and is never applied by this feature.
 
 ## Optional OpenMRS Atomfeed source connector
 
