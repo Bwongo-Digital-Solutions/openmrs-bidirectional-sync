@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -93,6 +94,122 @@ public class FhirBundleStore {
         log.info("Persisted FHIR Bundle {} with {} peer delivery row(s)", bundleId, deliveries);
         return new BundleReceipt(bundleId.toString(), checksum, true, deliveries);
     }
+
+    /**
+     * Accepts a raw Bundle from an authenticated immediate peer. The original
+     * origin remains unchanged; this site is added to the visited route before
+     * the Bundle is placed in this site's forwarding outbox.
+     */
+    @Transactional
+    public BundleReceipt receive(String senderSiteId, BundleMetadata metadata, byte[] payload) {
+        if (senderSiteId == null || !senderSiteId.matches("[a-z0-9][a-z0-9._-]{0,127}")) {
+            throw new IllegalArgumentException("Invalid immediate sender site ID");
+        }
+        if (metadata == null) throw new IllegalArgumentException("Bundle metadata is required");
+        validate(metadata.connectorId(), metadata.resourceType(), metadata.patientUuid(),
+                metadata.pageSequence(), payload);
+        try {
+            UUID.fromString(metadata.bundleId());
+        } catch (Exception invalidId) {
+            throw new IllegalArgumentException("Invalid FHIR Bundle ID");
+        }
+        if (metadata.originSiteId() == null
+                || !metadata.originSiteId().matches("[a-z0-9][a-z0-9._-]{0,127}")) {
+            throw new IllegalArgumentException("Invalid original origin site ID");
+        }
+        String localSiteId = properties.getSiteId();
+        if (localSiteId.equals(senderSiteId) || localSiteId.equals(metadata.originSiteId())) {
+            throw new IllegalArgumentException("A site cannot receive its own originated Bundle");
+        }
+        List<String> visited = metadata.visitedSites();
+        if (visited == null || visited.isEmpty() || visited.size() > 128
+                || visited.stream().anyMatch(site -> site == null
+                    || !site.matches("[a-z0-9][a-z0-9._-]{0,127}"))
+                || visited.stream().distinct().count() != visited.size()
+                || !visited.contains(metadata.originSiteId())
+                || !visited.contains(senderSiteId)
+                || visited.contains(localSiteId)) {
+            throw new IllegalArgumentException("Invalid or looping FHIR Bundle route metadata");
+        }
+
+        String actualChecksum = sha256(payload);
+        if (metadata.sha256() == null
+                || !MessageDigest.isEqual(actualChecksum.getBytes(StandardCharsets.US_ASCII),
+                    metadata.sha256().getBytes(StandardCharsets.US_ASCII))) {
+            throw new IllegalArgumentException("FHIR Bundle SHA-256 checksum mismatch");
+        }
+
+        String visitedJson = encodeVisited(visited);
+        try {
+            db.update("""
+                    INSERT INTO sync_bundle_inbox
+                        (bundle_id, origin_site_id, sender_site_id, connector_id, resource_type,
+                         patient_uuid, page_sequence, payload, payload_sha256, visited_sites)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+                    """,
+                    metadata.bundleId(), metadata.originSiteId(), senderSiteId,
+                    metadata.connectorId(), metadata.resourceType(), metadata.patientUuid(),
+                    metadata.pageSequence(), payload, actualChecksum, visitedJson);
+        } catch (DuplicateKeyException duplicate) {
+            var existing = db.queryForMap(
+                    "SELECT origin_site_id, payload_sha256 FROM sync_bundle_inbox WHERE bundle_id=?",
+                    metadata.bundleId());
+            if (!metadata.originSiteId().equals(existing.get("origin_site_id"))
+                    || !actualChecksum.equals(existing.get("payload_sha256"))) {
+                throw new IllegalStateException("FHIR Bundle ID was previously received with different content");
+            }
+            return new BundleReceipt(metadata.bundleId(), actualChecksum, false, 0);
+        }
+
+        List<String> forwardedVisited = new ArrayList<>(visited);
+        forwardedVisited.add(localSiteId);
+        String forwardedJson = encodeVisited(forwardedVisited);
+        try {
+            db.update("""
+                    INSERT INTO sync_bundle_outbox
+                        (bundle_id, origin_site_id, connector_id, resource_type, patient_uuid,
+                         page_sequence, payload, payload_sha256, visited_sites)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+                    """,
+                    metadata.bundleId(), metadata.originSiteId(), metadata.connectorId(),
+                    metadata.resourceType(), metadata.patientUuid(), metadata.pageSequence(),
+                    payload, actualChecksum, forwardedJson);
+        } catch (DuplicateKeyException duplicateForward) {
+            // A prior successful receive already created this forwarding record.
+            return new BundleReceipt(metadata.bundleId(), actualChecksum, true, 0);
+        }
+
+        List<String> destinations = db.query(
+                "SELECT site_id FROM sync_peer WHERE site_id<>?",
+                (rs, rowNum) -> rs.getString(1), localSiteId);
+        int deliveries = 0;
+        for (String destination : destinations) {
+            if (!forwardedVisited.contains(destination)) {
+                deliveries += db.update(
+                        "INSERT INTO sync_bundle_delivery (bundle_id, peer_site_id) VALUES (?, ?)",
+                        metadata.bundleId(), destination);
+            }
+        }
+        if (deliveries == 0) {
+            db.update("UPDATE sync_bundle_outbox SET status='NO_DESTINATION' WHERE bundle_id=?",
+                    metadata.bundleId());
+        }
+        log.info("Accepted FHIR Bundle {} from peer {} with {} onward delivery row(s)",
+                metadata.bundleId(), senderSiteId, deliveries);
+        return new BundleReceipt(metadata.bundleId(), actualChecksum, true, deliveries);
+    }
+
+    private String encodeVisited(List<String> visited) {
+        try {
+            return json.writeValueAsString(visited);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unable to encode FHIR Bundle routing metadata", e);
+        }
+    }
+
+    public record BundleMetadata(String bundleId, String originSiteId, String connectorId,
+                                 String resourceType, String patientUuid, int pageSequence,
+                                 String sha256, List<String> visitedSites) {}
 
     private void validate(String connectorId, String resourceType, String patientUuid,
                           int pageSequence, byte[] payload) {

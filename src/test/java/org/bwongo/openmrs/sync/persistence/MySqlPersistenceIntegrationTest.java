@@ -286,9 +286,12 @@ class MySqlPersistenceIntegrationTest {
 
         byte[] payload = new byte[] { 0x7b, 0x22, (byte) 0xff, 0x00, 0x7d };
         String patientUuid = "11111111-1111-4111-8111-111111111111";
+        int expectedPeerCount = db.queryForObject(
+                "SELECT COUNT(*) FROM sync_peer WHERE site_id<>?",
+                Integer.class, properties.getSiteId());
         var first = bundleStore.enqueue("it-fhir-" + suffix, "Patient", patientUuid, 1, payload);
         assertThat(first.accepted()).isTrue();
-        assertThat(first.deliveriesCreated()).isEqualTo(3);
+        assertThat(first.deliveriesCreated()).isEqualTo(expectedPeerCount);
 
         byte[] stored = db.queryForObject(
                 "SELECT payload FROM sync_bundle_outbox WHERE bundle_id=?",
@@ -303,7 +306,7 @@ class MySqlPersistenceIntegrationTest {
         assertThat(duplicate.bundleId()).isEqualTo(first.bundleId());
         assertThat(db.queryForObject(
                 "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=?",
-                Integer.class, first.bundleId())).isEqualTo(3);
+                Integer.class, first.bundleId())).isEqualTo(expectedPeerCount);
         assertThat(db.queryForObject(
                 "SELECT page_sequence FROM sync_bundle_outbox WHERE bundle_id=?",
                 Integer.class, first.bundleId())).isEqualTo(1);
