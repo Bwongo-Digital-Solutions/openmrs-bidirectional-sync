@@ -6,6 +6,7 @@ import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.model.SyncEvent;
 import org.bwongo.openmrs.sync.service.ConnectorRegistryService;
 import org.bwongo.openmrs.sync.service.FhirSourceCheckpointService;
+import org.bwongo.openmrs.sync.service.FhirBundleStore;
 import org.bwongo.openmrs.sync.service.SyncStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,16 +36,18 @@ public class OpenMrsFhirConnector implements SourceConnector {
     private final ConnectorRegistryService registry;
     private final FhirSourceCheckpointService checkpoints;
     private final SyncStore store;
+    private final FhirBundleStore bundleStore;
     private final RestClient http;
     private final ObjectMapper json;
 
     public OpenMrsFhirConnector(SyncProperties properties, ConnectorRegistryService registry,
-            FhirSourceCheckpointService checkpoints, SyncStore store,
+            FhirSourceCheckpointService checkpoints, SyncStore store, FhirBundleStore bundleStore,
             RestClient.Builder builder, ObjectMapper json) {
         this.properties = properties;
         this.registry = registry;
         this.checkpoints = checkpoints;
         this.store = store;
+        this.bundleStore = bundleStore;
         this.http = builder.build();
         this.json = json;
     }
@@ -169,7 +172,8 @@ public class OpenMrsFhirConnector implements SourceConnector {
             if (!visitedPages.add(page.toString())) {
                 throw new IllegalStateException("FHIR server returned a repeated next-page URL for " + resourceType);
             }
-            Map<String,Object> bundle = requestBundle(page, base);
+            BundlePage bundlePage = requestBundle(page, base);
+            Map<String,Object> bundle = bundlePage.parsed();
             if (!"Bundle".equals(bundle.get("resourceType"))
                     || !"searchset".equals(bundle.get("type"))) {
                 throw new IllegalStateException("FHIR search did not return a searchset Bundle for " + resourceType);
@@ -217,7 +221,12 @@ public class OpenMrsFhirConnector implements SourceConnector {
                     enqueueResource(resourceType, typedResource);
                 }
             }
-            page = nextPage(bundle, base);
+            URI followingPage = nextPage(bundle, base);
+            if (properties.isOpenmrsFhirBundleTransferEnabled()) {
+                bundleStore.enqueue(connectorId(), resourceType, patientUuid, pageCount,
+                        bundlePage.rawBytes());
+            }
+            page = followingPage;
         }
     }
 
@@ -261,16 +270,32 @@ public class OpenMrsFhirConnector implements SourceConnector {
         store.enqueue(event);
     }
 
-    private Map<String,Object> requestBundle(URI uri, URI base) {
+    private BundlePage requestBundle(URI uri, URI base) {
         requireSameOriginAndPath(base, uri);
-        String body = http.get().uri(uri).accept(MediaType.parseMediaType("application/fhir+json"))
+        byte[] body = http.get().uri(uri).accept(MediaType.parseMediaType("application/fhir+json"))
                 .headers(headers -> headers.setBasicAuth(
                         properties.getOpenmrsFhirUsername(), properties.getOpenmrsFhirPassword()))
-                .retrieve().body(String.class);
+                .retrieve().body(byte[].class);
+        if (body == null || body.length == 0) {
+            throw new IllegalStateException("OpenMRS FHIR returned an empty Bundle response");
+        }
         try {
-            return json.readValue(body, new TypeReference<Map<String,Object>>() {});
+            // Parse the byte array for validation, but retain the untouched
+            // response bytes for durable storage and peer-to-peer transport.
+            Map<String,Object> parsed = json.readValue(body, new TypeReference<Map<String,Object>>() {});
+            return new BundlePage(body, parsed);
         } catch (Exception e) {
             throw new IllegalStateException("Unable to parse OpenMRS FHIR Bundle", e);
+        }
+    }
+
+    private record BundlePage(byte[] rawBytes, Map<String,Object> parsed) {
+        private BundlePage {
+            rawBytes = rawBytes.clone();
+        }
+        @Override
+        public byte[] rawBytes() {
+            return rawBytes.clone();
         }
     }
 

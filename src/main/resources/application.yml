@@ -42,6 +42,7 @@ sync:
   openmrs-atomfeed-password: ${SYNC_OPENMRS_ATOMFEED_PASSWORD:}
   openmrs-atomfeed-poll-interval-ms: ${SYNC_OPENMRS_ATOMFEED_POLL_INTERVAL_MS:15000}
   openmrs-fhir-enabled: ${SYNC_OPENMRS_FHIR_ENABLED:false}
+  openmrs-fhir-bundle-transfer-enabled: ${SYNC_OPENMRS_FHIR_BUNDLE_TRANSFER_ENABLED:false}
   openmrs-fhir-connector-id: ${SYNC_OPENMRS_FHIR_CONNECTOR_ID:openmrs-fhir}
   openmrs-fhir-connector-token: ${SYNC_OPENMRS_FHIR_CONNECTOR_TOKEN:}
   openmrs-fhir-base-url: ${SYNC_OPENMRS_FHIR_BASE_URL:}

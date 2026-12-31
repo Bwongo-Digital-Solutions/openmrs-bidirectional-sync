@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.service.ConnectorRegistryService;
 import org.bwongo.openmrs.sync.service.FhirSourceCheckpointService;
+import org.bwongo.openmrs.sync.service.FhirBundleStore;
 import org.bwongo.openmrs.sync.service.SyncStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -36,7 +37,14 @@ class OpenMrsFhirConnectorTest {
 
     private OpenMrsFhirConnector connector(SyncProperties properties, ConnectorRegistryService registry,
             FhirSourceCheckpointService checkpoints, SyncStore store, RestClient.Builder builder) {
-        return new OpenMrsFhirConnector(properties, registry, checkpoints, store, builder, new ObjectMapper());
+        return connector(properties, registry, checkpoints, store, mock(FhirBundleStore.class), builder);
+    }
+
+    private OpenMrsFhirConnector connector(SyncProperties properties, ConnectorRegistryService registry,
+            FhirSourceCheckpointService checkpoints, SyncStore store, FhirBundleStore bundleStore,
+            RestClient.Builder builder) {
+        return new OpenMrsFhirConnector(properties, registry, checkpoints, store, bundleStore,
+                builder, new ObjectMapper());
     }
 
     private MockRestServiceServer server(RestClient.Builder builder, String response) {
@@ -436,6 +444,32 @@ class OpenMrsFhirConnectorTest {
                 .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl()));
 
         server.verify();
+        verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
+    }
+
+
+
+    @Test
+    void optionallyStoresExactOriginalBundleResponseBytesWithoutChangingEventPipeline() throws Exception {
+        SyncProperties properties = properties();
+        properties.setOpenmrsFhirBundleTransferEnabled(true);
+        ConnectorRegistryService registry = mock(ConnectorRegistryService.class);
+        FhirSourceCheckpointService checkpoints = mock(FhirSourceCheckpointService.class);
+        SyncStore store = mock(SyncStore.class);
+        FhirBundleStore bundleStore = mock(FhirBundleStore.class);
+        RestClient.Builder builder = RestClient.builder();
+        String response = patientBundle(patientEntry());
+        MockRestServiceServer server = server(builder, response);
+
+        connector(properties, registry, checkpoints, store, bundleStore, builder)
+                .pollResource("Patient", URI.create(properties.getOpenmrsFhirBaseUrl()));
+
+        server.verify();
+        verify(bundleStore).enqueue(eq("openmrs-fhir"), eq("Patient"),
+                eq("11111111-1111-4111-8111-111111111111"), eq(1),
+                argThat(bytes -> java.util.Arrays.equals(bytes,
+                        response.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        verify(store).enqueue(any());
         verify(checkpoints).advance(eq("openmrs-fhir"), eq("Patient"), any(Instant.class));
     }
 

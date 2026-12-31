@@ -37,6 +37,7 @@ class MySqlPersistenceIntegrationTest {
     @Autowired DeliveryQueue deliveryQueue;
     @Autowired SyncProperties properties;
     @Autowired JdbcTemplate db;
+    @Autowired org.bwongo.openmrs.sync.service.FhirBundleStore bundleStore;
 
     @Test
     void flywaySchemaValidatesAgainstHibernateAndPersistsPeer() {
@@ -265,6 +266,47 @@ class MySqlPersistenceIntegrationTest {
         assertThat(received.get("origin_site_id")).isEqualTo("original-source-" + suffix);
         assertThat(received.get("sender_site_id")).isEqualTo(senderSite);
         assertThat((byte[]) received.get("payload")).containsExactly(payload);
+    }
+
+
+
+    @Test
+    void bundleStoreIsByteExactIdempotentAndCreatesDeliveryForEveryPeer() throws Exception {
+        UUID id = UUID.randomUUID();
+        String suffix = id.toString();
+        String peerA = "bundle-store-a-" + suffix;
+        String peerB = "bundle-store-b-" + suffix;
+        String peerC = "bundle-store-c-" + suffix;
+        store.addPeer(peerA, "https://bundle-store-a.example.org",
+                "bundle-store-peer-a-token-is-long-enough", false);
+        store.addPeer(peerB, "https://bundle-store-b.example.org",
+                "bundle-store-peer-b-token-is-long-enough", false);
+        store.addPeer(peerC, "https://bundle-store-c.example.org",
+                "bundle-store-peer-c-token-is-long-enough", false);
+
+        byte[] payload = new byte[] { 0x7b, 0x22, (byte) 0xff, 0x00, 0x7d };
+        String patientUuid = "11111111-1111-4111-8111-111111111111";
+        var first = bundleStore.enqueue("it-fhir-" + suffix, "Patient", patientUuid, 1, payload);
+        assertThat(first.accepted()).isTrue();
+        assertThat(first.deliveriesCreated()).isEqualTo(3);
+
+        byte[] stored = db.queryForObject(
+                "SELECT payload FROM sync_bundle_outbox WHERE bundle_id=?",
+                byte[].class, first.bundleId());
+        assertThat(stored).containsExactly(payload);
+        assertThat(db.queryForObject(
+                "SELECT payload_sha256 FROM sync_bundle_outbox WHERE bundle_id=?",
+                String.class, first.bundleId())).isEqualTo(first.sha256());
+
+        var duplicate = bundleStore.enqueue("it-fhir-" + suffix, "Patient", patientUuid, 2, payload);
+        assertThat(duplicate.accepted()).isFalse();
+        assertThat(duplicate.bundleId()).isEqualTo(first.bundleId());
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=?",
+                Integer.class, first.bundleId())).isEqualTo(3);
+        assertThat(db.queryForObject(
+                "SELECT page_sequence FROM sync_bundle_outbox WHERE bundle_id=?",
+                Integer.class, first.bundleId())).isEqualTo(1);
     }
 
 }

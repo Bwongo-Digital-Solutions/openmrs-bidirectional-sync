@@ -9,7 +9,7 @@ public class SyncProperties {
     private String siteId, adminToken, adapterToken, connectorToken;
     private long deliveryIntervalMs = 5000;
     private int maxAttempts = 12;
-    private boolean openmrsAtomfeedEnabled, openmrsFhirEnabled, openmrsRestApplyEnabled;
+    private boolean openmrsAtomfeedEnabled, openmrsFhirEnabled, openmrsFhirBundleTransferEnabled, openmrsRestApplyEnabled;
     private String openmrsAtomfeedConnectorId = "openmrs-atomfeed", openmrsAtomfeedConnectorToken;
     private String openmrsAtomfeedFeedUrl, openmrsAtomfeedUsername, openmrsAtomfeedPassword;
     private long openmrsAtomfeedPollIntervalMs = 15000;
@@ -40,6 +40,7 @@ public class SyncProperties {
     public long getOpenmrsAtomfeedPollIntervalMs() { return openmrsAtomfeedPollIntervalMs; } public void setOpenmrsAtomfeedPollIntervalMs(long v) { openmrsAtomfeedPollIntervalMs=v; }
 
     public boolean isOpenmrsFhirEnabled() { return openmrsFhirEnabled; } public void setOpenmrsFhirEnabled(boolean v) { openmrsFhirEnabled=v; }
+    public boolean isOpenmrsFhirBundleTransferEnabled() { return openmrsFhirBundleTransferEnabled; } public void setOpenmrsFhirBundleTransferEnabled(boolean v) { openmrsFhirBundleTransferEnabled=v; }
     public String getOpenmrsFhirConnectorId() { return openmrsFhirConnectorId; } public void setOpenmrsFhirConnectorId(String v) { openmrsFhirConnectorId=v; }
     public String getOpenmrsFhirConnectorToken() { return openmrsFhirConnectorToken; } public void setOpenmrsFhirConnectorToken(String v) { openmrsFhirConnectorToken=v; }
     public String getOpenmrsFhirBaseUrl() { return openmrsFhirBaseUrl; } public void setOpenmrsFhirBaseUrl(String v) { openmrsFhirBaseUrl=v; }
