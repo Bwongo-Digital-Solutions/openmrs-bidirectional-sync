@@ -186,4 +186,85 @@ class MySqlPersistenceIntegrationTest {
         assertThat(checkpoint.get("last_event_id")).isEqualTo(event.eventId().toString());
         assertThat(((Number)checkpoint.get("accepted_events")).longValue()).isEqualTo(2L);
     }
+
+
+    @Test
+    void rawBundleStoragePreservesBytesAndTracksEachPeerSeparately() throws Exception {
+        UUID bundleId = UUID.randomUUID();
+        String suffix = bundleId.toString();
+        String peerA = "bundle-peer-a-" + suffix;
+        String peerB = "bundle-peer-b-" + suffix;
+        String peerC = "bundle-peer-c-" + suffix;
+        store.addPeer(peerA, "https://bundle-a.example.org",
+                "bundle-peer-a-shared-token-that-is-long-enough", false);
+        store.addPeer(peerB, "https://bundle-b.example.org",
+                "bundle-peer-b-shared-token-that-is-long-enough", false);
+        store.addPeer(peerC, "https://bundle-c.example.org",
+                "bundle-peer-c-shared-token-that-is-long-enough", false);
+
+        // Deliberately include bytes that are not valid UTF-8: storage must not
+        // decode, normalize, or re-encode the original HTTP response body.
+        byte[] payload = new byte[] { 0x7b, 0x22, (byte) 0xff, 0x00, 0x7d };
+        String checksum = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+
+        db.update("""
+                INSERT INTO sync_bundle_outbox
+                    (bundle_id, origin_site_id, connector_id, resource_type, patient_uuid,
+                     page_sequence, payload, payload_sha256, visited_sites)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+                """,
+                bundleId.toString(), properties.getSiteId(), "it-fhir", "Patient",
+                "11111111-1111-4111-8111-111111111111", 1, payload, checksum,
+                "[\"" + properties.getSiteId() + "\"]");
+
+        db.update("""
+                INSERT INTO sync_bundle_delivery (bundle_id, peer_site_id)
+                SELECT ?, site_id FROM sync_peer WHERE site_id IN (?, ?, ?)
+                """, bundleId.toString(), peerA, peerB, peerC);
+
+        byte[] storedPayload = db.queryForObject(
+                "SELECT payload FROM sync_bundle_outbox WHERE bundle_id=?",
+                byte[].class, bundleId.toString());
+        assertThat(storedPayload).containsExactly(payload);
+        assertThat(db.queryForObject(
+                "SELECT payload_sha256 FROM sync_bundle_outbox WHERE bundle_id=?",
+                String.class, bundleId.toString())).isEqualTo(checksum);
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=?",
+                Integer.class, bundleId.toString())).isEqualTo(3);
+
+        db.update("UPDATE sync_bundle_delivery SET status='DELIVERED', delivered_at=CURRENT_TIMESTAMP(6) " +
+                "WHERE bundle_id=? AND peer_site_id=?", bundleId.toString(), peerA);
+        db.update("UPDATE sync_bundle_delivery SET status='DEAD' WHERE bundle_id=? AND peer_site_id=?",
+                bundleId.toString(), peerB);
+        assertThat(db.queryForObject(
+                "SELECT status FROM sync_bundle_delivery WHERE bundle_id=? AND peer_site_id=?",
+                String.class, bundleId.toString(), peerA)).isEqualTo("DELIVERED");
+        assertThat(db.queryForObject(
+                "SELECT status FROM sync_bundle_delivery WHERE bundle_id=? AND peer_site_id=?",
+                String.class, bundleId.toString(), peerB)).isEqualTo("DEAD");
+        assertThat(db.queryForObject(
+                "SELECT status FROM sync_bundle_delivery WHERE bundle_id=? AND peer_site_id=?",
+                String.class, bundleId.toString(), peerC)).isEqualTo("PENDING");
+
+        String senderSite = "bundle-relay-" + suffix;
+        db.update("""
+                INSERT INTO sync_bundle_inbox
+                    (bundle_id, origin_site_id, sender_site_id, connector_id, resource_type,
+                     patient_uuid, page_sequence, payload, payload_sha256, visited_sites)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+                """,
+                bundleId.toString(), "original-source-" + suffix, senderSite, "it-fhir",
+                "Patient", "11111111-1111-4111-8111-111111111111", 1, payload, checksum,
+                "[\"" + senderSite + "\"]");
+
+        Map<String, Object> received = db.queryForMap(
+                "SELECT origin_site_id, sender_site_id, payload FROM sync_bundle_inbox WHERE bundle_id=?",
+                bundleId.toString());
+        assertThat(received.get("origin_site_id")).isEqualTo("original-source-" + suffix);
+        assertThat(received.get("sender_site_id")).isEqualTo(senderSite);
+        assertThat((byte[]) received.get("payload")).containsExactly(payload);
+    }
+
 }
