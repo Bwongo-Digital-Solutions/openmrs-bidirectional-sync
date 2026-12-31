@@ -312,4 +312,59 @@ class MySqlPersistenceIntegrationTest {
                 Integer.class, first.bundleId())).isEqualTo(1);
     }
 
+
+
+    @Test
+    void receivedBundlePreservesOriginAndSenderAndForwardsWithoutRoutingLoops() throws Exception {
+        UUID id = UUID.randomUUID();
+        String suffix = id.toString();
+        String origin = "bundle-origin-" + suffix;
+        String sender = "bundle-sender-" + suffix;
+        String destination = "bundle-destination-" + suffix;
+        store.addPeer(origin, "https://bundle-origin.example.org",
+                "bundle-origin-shared-token-is-long-enough", false);
+        store.addPeer(sender, "https://bundle-sender.example.org",
+                "bundle-sender-shared-token-is-long-enough", false);
+        store.addPeer(destination, "https://bundle-destination.example.org",
+                "bundle-destination-shared-token-is-long-enough", false);
+
+        byte[] payload = new byte[] { 0x7b, (byte) 0xff, 0x00, 0x7d };
+        String checksum = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+        var metadata = new org.bwongo.openmrs.sync.service.FhirBundleStore.BundleMetadata(
+                id.toString(), origin, "it-fhir", "Patient",
+                "11111111-1111-4111-8111-111111111111", 1, checksum,
+                List.of(origin, sender));
+
+        var accepted = bundleStore.receive(sender, metadata, payload);
+        assertThat(accepted.accepted()).isTrue();
+        assertThat(accepted.deliveriesCreated()).isGreaterThanOrEqualTo(1);
+
+        Map<String, Object> inboxRow = db.queryForMap(
+                "SELECT origin_site_id, sender_site_id, payload FROM sync_bundle_inbox WHERE bundle_id=?",
+                id.toString());
+        assertThat(inboxRow.get("origin_site_id")).isEqualTo(origin);
+        assertThat(inboxRow.get("sender_site_id")).isEqualTo(sender);
+        assertThat((byte[]) inboxRow.get("payload")).containsExactly(payload);
+
+        Map<String, Object> outboxRow = db.queryForMap(
+                "SELECT origin_site_id, visited_sites, payload FROM sync_bundle_outbox WHERE bundle_id=?",
+                id.toString());
+        assertThat(outboxRow.get("origin_site_id")).isEqualTo(origin);
+        assertThat(outboxRow.get("visited_sites").toString()).contains(origin, sender, properties.getSiteId());
+        assertThat((byte[]) outboxRow.get("payload")).containsExactly(payload);
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=? AND peer_site_id=?",
+                Integer.class, id.toString(), destination)).isEqualTo(1);
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=? AND peer_site_id IN (?, ?)",
+                Integer.class, id.toString(), origin, sender)).isZero();
+
+        var duplicate = bundleStore.receive(sender, metadata, payload);
+        assertThat(duplicate.accepted()).isFalse();
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM sync_bundle_delivery WHERE bundle_id=?",
+                Integer.class, id.toString())).isEqualTo(accepted.deliveriesCreated());
+    }
+
 }
