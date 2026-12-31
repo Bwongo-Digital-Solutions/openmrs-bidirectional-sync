@@ -1,5 +1,6 @@
 package org.bwongo.openmrs.sync.api;
 
+import org.bwongo.openmrs.sync.config.SyncProperties;
 import org.bwongo.openmrs.sync.service.FhirBundleStore;
 import org.bwongo.openmrs.sync.service.PeerAuthenticationService;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,12 +16,28 @@ class FhirBundleControllerTest {
     private FhirBundleStore bundles;
     private PeerAuthenticationService authentication;
     private FhirBundleController controller;
+    private SyncProperties properties;
 
     @BeforeEach
     void setUp() {
         bundles = mock(FhirBundleStore.class);
         authentication = mock(PeerAuthenticationService.class);
-        controller = new FhirBundleController(bundles, authentication);
+        properties = new SyncProperties();
+        properties.setOpenmrsFhirBundleTransferEnabled(true);
+        controller = new FhirBundleController(bundles, authentication, properties);
+    }
+
+    @Test
+    void hidesBundleReceiverWhenTransportIsDisabled() {
+        properties.setOpenmrsFhirBundleTransferEnabled(false);
+
+        var response = controller.receive("relay-b", "Bearer peer-token",
+                "bundle-id", "origin-a", "openmrs-fhir", "Patient",
+                "11111111-1111-4111-8111-111111111111", "1",
+                "origin-a,relay-b", "a".repeat(64), new byte[] { 0x7b, 0x7d });
+
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        verifyNoInteractions(authentication, bundles);
     }
 
     @Test

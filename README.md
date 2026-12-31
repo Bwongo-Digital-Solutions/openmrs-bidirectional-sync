@@ -88,7 +88,7 @@ Configure comma-separated resource types with `SYNC_OPENMRS_FHIR_RESOURCES` (cur
 
 ### Optional raw FHIR searchset Bundle transport
 
-Raw Bundle transport is an independent, experimental path alongside the existing individual-resource event pipeline. It is disabled by default; enable it with `SYNC_OPENMRS_FHIR_BUNDLE_TRANSFER_ENABLED=true` after the FHIR source connector has been configured and tested. It does not enable REST destination apply.
+Raw Bundle transport is an independent, experimental path alongside the existing individual-resource event pipeline. It is disabled by default. Set `SYNC_OPENMRS_FHIR_BUNDLE_TRANSFER_ENABLED=true` on every participating source, receiving and relay site after the FHIR source connector has been configured and tested. When the setting is false, a site neither accepts inbound Bundles nor claims outbound Bundle deliveries. It does not enable REST destination apply.
 
 When enabled, each FHIR search pagination response is stored as its own opaque Bundle page. The connector reads the HTTP response as bytes, parses a separate copy for validation, and persists the untouched response bytes in a `LONGBLOB` with a SHA-256 checksum. A page is deduplicated by its origin, connector, resource type, patient scope and payload checksum. The resource checkpoint advances only after every configured patient scope and all of its pages have been durably stored.
 
