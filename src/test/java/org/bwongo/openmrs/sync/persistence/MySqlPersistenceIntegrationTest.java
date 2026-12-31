@@ -57,14 +57,15 @@ class MySqlPersistenceIntegrationTest {
 
     @Test
     void connectorRegistryStoresOnlyTokenHashAndDisablesAuthentication() {
-        var registration = connectors.register("it-mysql-cdc", "MYSQL_CDC", "Integration CDC");
+        String connectorId = "it-mysql-cdc-" + UUID.randomUUID();
+        var registration = connectors.register(connectorId, "MYSQL_CDC", "Integration CDC");
         assertThat(registration.token()).isNotBlank();
-        assertThat(connectors.authenticate("it-mysql-cdc", registration.token())).isTrue();
-        Map<String,Object> row = db.queryForMap("SELECT token_salt,token_hash FROM sync_connector WHERE connector_id=?", "it-mysql-cdc");
+        assertThat(connectors.authenticate(connectorId, registration.token())).isTrue();
+        Map<String,Object> row = db.queryForMap("SELECT token_salt,token_hash FROM sync_connector WHERE connector_id=?", connectorId);
         assertThat(row.get("token_hash")).isNotEqualTo(registration.token());
-        assertThat(connectors.list()).anySatisfy(c -> assertThat(c.connectorId()).isEqualTo("it-mysql-cdc"));
-        connectors.setEnabled("it-mysql-cdc", false);
-        assertThat(connectors.authenticate("it-mysql-cdc", registration.token())).isFalse();
+        assertThat(connectors.list()).anySatisfy(c -> assertThat(c.connectorId()).isEqualTo(connectorId));
+        connectors.setEnabled(connectorId, false);
+        assertThat(connectors.authenticate(connectorId, registration.token())).isFalse();
     }
 
     @Test
@@ -180,15 +181,16 @@ class MySqlPersistenceIntegrationTest {
 
     @Test
     void checkpointAdvancesOnlyWithNewDurableEventAcceptance() {
-        connectors.register("it-checkpoint", "CUSTOM", "Checkpoint test");
+        String connectorId = "it-checkpoint-" + UUID.randomUUID();
+        connectors.register(connectorId, "CUSTOM", "Checkpoint test");
         SyncEvent event = new SyncEvent(UUID.randomUUID(), properties.getSiteId(), "Patient",
                 "patient-checkpoint", "UPSERT", null, Map.of("uuid","patient-checkpoint"), List.of());
-        assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:100", store)).isTrue();
-        assertThat(connectors.accept("it-checkpoint", event, "binlog.000001:200", store)).isFalse();
+        assertThat(connectors.accept(connectorId, event, "binlog.000001:100", store)).isTrue();
+        assertThat(connectors.accept(connectorId, event, "binlog.000001:200", store)).isFalse();
         // The event already exists durably, so the duplicate is safe to checkpoint.
         Map<String,Object> checkpoint = db.queryForMap(
                 "SELECT source_cursor,last_event_id,accepted_events FROM sync_connector_checkpoint WHERE connector_id=?",
-                "it-checkpoint");
+                connectorId);
         assertThat(checkpoint.get("source_cursor")).isEqualTo("binlog.000001:200");
         assertThat(checkpoint.get("last_event_id")).isEqualTo(event.eventId().toString());
         assertThat(((Number)checkpoint.get("accepted_events")).longValue()).isEqualTo(2L);
@@ -202,6 +204,8 @@ class MySqlPersistenceIntegrationTest {
         String peerA = "bundle-peer-a-" + suffix;
         String peerB = "bundle-peer-b-" + suffix;
         String peerC = "bundle-peer-c-" + suffix;
+        String connectorId = "it-fhir-" + suffix;
+        String patientUuid = UUID.randomUUID().toString();
         store.addPeer(peerA, "https://bundle-a.example.org",
                 "bundle-peer-a-shared-token-that-is-long-enough", false);
         store.addPeer(peerB, "https://bundle-b.example.org",
@@ -221,8 +225,8 @@ class MySqlPersistenceIntegrationTest {
                      page_sequence, payload, payload_sha256, visited_sites)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
                 """,
-                bundleId.toString(), properties.getSiteId(), "it-fhir", "Patient",
-                "11111111-1111-4111-8111-111111111111", 1, payload, checksum,
+                bundleId.toString(), properties.getSiteId(), connectorId, "Patient",
+                patientUuid, 1, payload, checksum,
                 "[\"" + properties.getSiteId() + "\"]");
 
         db.update("""
@@ -291,7 +295,7 @@ class MySqlPersistenceIntegrationTest {
                 "bundle-store-peer-c-token-is-long-enough", false);
 
         byte[] payload = new byte[] { 0x7b, 0x22, (byte) 0xff, 0x00, 0x7d };
-        String patientUuid = "11111111-1111-4111-8111-111111111111";
+        String patientUuid = UUID.randomUUID().toString();
         int expectedPeerCount = db.queryForObject(
                 "SELECT COUNT(*) FROM sync_peer WHERE site_id<>?",
                 Integer.class, properties.getSiteId());
@@ -393,14 +397,16 @@ class MySqlPersistenceIntegrationTest {
                 """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         String checksum = java.util.HexFormat.of().formatHex(
                 java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+        String connectorId = "it-fhir-queue-" + suffix;
+        String patientUuid = UUID.randomUUID().toString();
         db.update("""
                 INSERT INTO sync_bundle_outbox
                     (bundle_id, origin_site_id, connector_id, resource_type, patient_uuid,
                      page_sequence, payload, payload_sha256, visited_sites)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
                 """,
-                id.toString(), properties.getSiteId(), "it-fhir-queue", "Patient",
-                "11111111-1111-4111-8111-111111111111", 1, payload, checksum,
+                id.toString(), properties.getSiteId(), connectorId, "Patient",
+                patientUuid, 1, payload, checksum,
                 "[\"" + properties.getSiteId() + "\"]");
         db.update("""
                 INSERT INTO sync_bundle_delivery (bundle_id, peer_site_id) VALUES (?, ?), (?, ?)
